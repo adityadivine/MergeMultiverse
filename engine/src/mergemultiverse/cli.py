@@ -16,16 +16,20 @@ def main() -> None:
 @app.command()
 def status() -> None:
     """Show implemented capabilities."""
-    typer.echo("Local history preview available; universe construction and experiments are unavailable.")
+    typer.echo(
+        "Local history preview available; universe construction and experiments are unavailable."
+    )
 
 
 @app.command("history")
-def show_history(repository: Path, revision: str = "HEAD", limit: int = 100) -> None:
+def show_history(
+    repository: Path, revision: str = "HEAD", limit: int = 100, offset: int = 0,
+) -> None:
     """Inspect bounded committed local history as JSON."""
     from mergemultiverse.history import HistoryError, inspect_history
 
     try:
-        result = inspect_history(repository, revision, limit)
+        result = inspect_history(repository, revision, limit, offset)
     except (HistoryError, OSError, UnicodeError, ValueError) as exc:
         typer.echo(f"History unavailable: {type(exc).__name__}", err=True)
         raise typer.Exit(1) from exc

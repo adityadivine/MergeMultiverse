@@ -25,6 +25,8 @@ class History:
     commits: tuple[Commit, ...]
     truncated: bool
     shallow: bool
+    offset: int
+    next_offset: int | None
 
 
 def _git(root: Path, *args: str) -> bytes:
@@ -72,10 +74,16 @@ def _git(root: Path, *args: str) -> bytes:
     return b"".join(chunks)
 
 
-def inspect_history(repository: Path, revision: str = "HEAD", limit: int = 100) -> History:
+def inspect_history(
+    repository: Path, revision: str = "HEAD", limit: int = 100, offset: int = 0,
+) -> History:
     """Resolve and traverse a bounded committed history of a repository root."""
     if not 1 <= limit <= 1000:
         raise HistoryError("History limit must be between 1 and 1000.")
+    if not 0 <= offset <= 100_000:
+        raise HistoryError("History offset must be between 0 and 100000.")
+    if offset and not re.fullmatch(r"[a-fA-F0-9]{40}", revision):
+        raise HistoryError("Continue history using the previously pinned commit ID.")
     revision_pattern = (r"(?:HEAD|[a-fA-F0-9]{40}|"
                         r"refs/(?:heads|tags)/[A-Za-z0-9][A-Za-z0-9._/-]{0,240})")
     if not re.fullmatch(revision_pattern, revision):
@@ -91,7 +99,7 @@ def inspect_history(repository: Path, revision: str = "HEAD", limit: int = 100) 
     head = raw_head.decode("ascii").strip()
     if not re.fullmatch(r"[a-f0-9]{40}", head):
         raise HistoryError("Only SHA-1 repositories are currently supported.")
-    raw = _git(root, "rev-list", "--parents", f"--max-count={limit + 1}", head)
+    raw = _git(root, "rev-list", "--parents", f"--max-count={limit + 1}", f"--skip={offset}", head)
     commits: list[Commit] = []
     for line in raw.decode("ascii").splitlines():
         ids = line.split()
@@ -99,4 +107,6 @@ def inspect_history(repository: Path, revision: str = "HEAD", limit: int = 100) 
             raise HistoryError("Invalid Git object identifier.")
         commits.append(Commit(ids[0], tuple(ids[1:])))
     shallow = _git(root, "rev-parse", "--is-shallow-repository") == b"true\n"
-    return History(head, tuple(commits[:limit]), len(commits) > limit, shallow)
+    truncated = len(commits) > limit
+    next_offset = offset + limit if truncated and offset + limit <= 100_000 else None
+    return History(head, tuple(commits[:limit]), truncated, shallow, offset, next_offset)

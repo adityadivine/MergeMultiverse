@@ -32,6 +32,12 @@ def test_real_history_is_bounded_and_preserves_worktree(tmp_path: Path) -> None:
     assert result.head == head
     assert result.truncated and not result.shallow
     assert result.commits[0].parents == (first,)
+    assert result.next_offset == 1
+    page = inspect_history(tmp_path, head, limit=1, offset=1)
+    assert page.commits[0].oid == first
+    assert page.next_offset is None
+    with pytest.raises(HistoryError, match="pinned"):
+        inspect_history(tmp_path, "HEAD", limit=1, offset=1)
     assert source.read_text(encoding="utf-8") == "local changes"
     assert git(tmp_path, "status", "--porcelain") == before
     cli = CliRunner().invoke(app, ["history", str(tmp_path), "--limit", "1"])
