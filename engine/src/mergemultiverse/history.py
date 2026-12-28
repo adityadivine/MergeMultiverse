@@ -17,6 +17,7 @@ class HistoryError(Exception):
 class Commit:
     oid: str
     parents: tuple[str, ...]
+    committed_at_unix: int
 
 
 @dataclass(frozen=True)
@@ -103,13 +104,15 @@ def inspect_history(
     head = raw_head.decode("ascii").strip()
     if not re.fullmatch(r"[a-f0-9]{40}", head):
         raise HistoryError("Only SHA-1 repositories are currently supported.")
-    raw = _git(root, "rev-list", "--parents", f"--max-count={limit + 1}", f"--skip={offset}", head)
+    raw = _git(root, "rev-list", "--timestamp", "--parents", f"--max-count={limit + 1}",
+               f"--skip={offset}", head)
     commits: list[Commit] = []
     for line in raw.decode("ascii").splitlines():
-        ids = line.split()
-        if not ids or any(not re.fullmatch(r"[a-f0-9]{40}", oid) for oid in ids):
-            raise HistoryError("Invalid Git object identifier.")
-        commits.append(Commit(ids[0], tuple(ids[1:])))
+        fields = line.split()
+        if (len(fields) < 2 or not re.fullmatch(r"[0-9]{1,20}", fields[0])
+                or any(not re.fullmatch(r"[a-f0-9]{40}", oid) for oid in fields[1:])):
+            raise HistoryError("Invalid Git commit metadata.")
+        commits.append(Commit(fields[1], tuple(fields[2:]), int(fields[0])))
     shallow = _git(root, "rev-parse", "--is-shallow-repository") == b"true\n"
     truncated = len(commits) > limit
     next_offset = offset + limit if truncated and offset + limit <= 100_000 else None

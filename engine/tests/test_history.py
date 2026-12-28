@@ -32,6 +32,7 @@ def test_real_history_is_bounded_and_preserves_worktree(tmp_path: Path) -> None:
     assert result.head == head
     assert result.truncated and not result.shallow
     assert result.commits[0].parents == (first,)
+    assert result.commits[0].committed_at_unix > 0
     assert result.next_offset == 1
     page = inspect_history(tmp_path, head, limit=1, offset=1)
     assert page.commits[0].oid == first
