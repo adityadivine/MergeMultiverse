@@ -1,0 +1,31 @@
+[project]
+name = "mergemultiverse"
+version = "0.1.0"
+description = "Local-first counterfactual software engineering laboratory"
+requires-python = ">=3.12,<3.14"
+dependencies = [
+    "jsonschema>=4.24,<5",
+    "pydantic>=2.11,<3",
+    "typer>=0.16,<1",
+]
+
+[project.scripts]
+mergemultiverse = "mergemultiverse.cli:app"
+
+[dependency-groups]
+dev = ["pytest>=8.4,<9", "ruff>=0.12,<1", "mypy>=1.16,<2"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
