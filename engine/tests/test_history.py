@@ -96,3 +96,20 @@ def test_repository_hook_is_not_run(tmp_path: Path) -> None:
     hook.chmod(0o755)
     inspect_history(tmp_path)
     assert not (tmp_path / "triggered").exists()
+
+
+def test_old_git_is_rejected_before_inspection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from mergemultiverse import history
+
+    calls: list[tuple[str, ...]] = []
+
+    def old_git(root: Path, *args: str) -> bytes:
+        calls.append(args)
+        return b"git version 2.35.1\n"
+
+    monkeypatch.setattr(history, "_git", old_git)
+    with pytest.raises(HistoryError, match="2.36"):
+        inspect_history(tmp_path)
+    assert calls == [("--version",)]

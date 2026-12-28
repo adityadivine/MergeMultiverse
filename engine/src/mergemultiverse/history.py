@@ -91,6 +91,10 @@ def inspect_history(
     root = repository.resolve()
     if not root.is_dir():
         raise HistoryError("Repository directory is unavailable.")
+    version_output = _git(root, "--version").decode("ascii", errors="replace")
+    match = re.match(r"git version (\d+)\.(\d+)", version_output)
+    if match is None or tuple(map(int, match.groups())) < (2, 36):
+        raise HistoryError("Git 2.36 or newer is required for safe fsmonitor handling.")
     if _git(root, "rev-parse", "--is-bare-repository") != b"false\n":
         raise HistoryError("A non-bare repository root is required.")
     if _git(root, "rev-parse", "--show-prefix") != b"\n":
