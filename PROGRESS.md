@@ -1,0 +1,5 @@
+# Progress
+
+Current milestone: M00 acceptance review on `feat/m00-research-architecture`. The local branch is `feat/m00-research-architecture`. The maintainer authorized a one-time bootstrap of empty `main`; the GitHub connector created base commit `afcf6dc`. The local branch was rebased onto that base. GitHub CLI is absent; Git access works with elevated network permission. Draft PR #1 is open: https://github.com/adityadivine/MergeMultiverse/pull/1. No milestone has been merged.
+
+Completed: prior-art survey with sourced comparison and uncertainty; architectural boundaries, planned contracts, threat model, roadmap and acceptance criteria. A local Python check verified 16 required planning files, local Markdown links and all 25 milestone IDs. M00 contains no executable product; a minimal planning-check workflow was added, with hosted verification pending. Its review cannot establish implementation, isolation or runtime behavior. Open research questions and wire-format test vectors are explicitly retained. Next: verify the exact PR head and merge M00 when ready, then start M01 on a new feature branch and establish reproducible tooling and CI.

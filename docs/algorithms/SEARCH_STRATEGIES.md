@@ -1,0 +1,3 @@
+# Search
+
+Count the space before execution. Generate lazily under explicit limits for universes, Git operations, experiments, wall time, storage and concurrency. Exhaustive enumeration may only be labeled exhaustive if all eligible candidates were examined. Constraint-aware enumeration must detect cycles and distinguish user, structural, observed and heuristic constraints. Heuristics may prioritize, but must not silently prune an exhaustive claim. Seeded sampling records seed, algorithm and selected candidates. Pairwise and higher-order results only support their tested context. Cancellation and unresolved outcomes must be visible.
