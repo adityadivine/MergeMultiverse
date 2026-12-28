@@ -1,0 +1,3 @@
+# Data flow
+
+Select repository and revision → resolve immutable identities with bounded history and limitations → define changes and reference → canonical plan and budget → disposable Git construction → explicit approval of exact execution plan → verified isolated experiment → typed observations and content-addressed evidence → qualified comparison → validated portable export. Every transition may fail or be unknown; no synthetic result is presented as real. Optional retrieval indexes only permitted evidence with historical cutoff and provenance. AI responses are interpretations requiring validated citations, not authoritative execution results.

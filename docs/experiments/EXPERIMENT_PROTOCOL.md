@@ -1,0 +1,3 @@
+# Experiment protocol
+
+Pin source, operation sequence, image digest, commands, environment and observation protocol; obtain approval for the exact plan before execution. Capture bounded logs, exit status, test identifiers and evidence with reproducibility metadata. Distinguish construction, infrastructure and software failures, timeouts, cancellation, flaky and unknown outcomes. Compare only compatible protocols; equal observations are not universal behavioral equivalence. Reference reconstruction gaps and finite test coverage constrain all conclusions. No execution is currently implemented or verified.

@@ -1,0 +1,3 @@
+# Architecture
+
+Status: design, not implemented. React static frontend communicates only with an optional loopback service; synthetic reports are labeled. The Python engine owns deterministic models, repository inspection, planning, isolated replay, observation, evidence and persistence. It uses pinned Git objects and a disposable workspace, not source worktree mutation. Execution is a separate fail-closed container boundary requiring an explicit plan approval. Optional local AI receives scoped evidence and proposals cannot grant their own approval. No mandatory cloud service. Contracts and evidence cross runtime boundaries; secrets and host paths must not leak into exports. The service does not trust the browser, repository, artifacts, container output or model output.

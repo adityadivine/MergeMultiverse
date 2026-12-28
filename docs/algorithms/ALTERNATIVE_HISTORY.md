@@ -1,0 +1,3 @@
+# Alternative histories
+
+A plan identifies a base and ordered explicit operations. Cherry-pick, patch application, merge reconstruction and revert are different interventions. A merge requires explicit parent/mainline semantics. Build in a disposable isolated repository with controlled Git settings; preserve conflicts and failures rather than guessing resolutions. Derive plan identity from a documented canonical encoding. Compare resulting tree hashes separately from synthetic history hashes. Reconstruct the historical reference and compare with the actual target tree when possible; classify exact, limited, partial or unavailable and propagate that qualification into conclusions.
