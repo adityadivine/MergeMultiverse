@@ -1,3 +1,15 @@
 # Threat model
 
 Treat repositories, Git metadata and configuration, remote URLs, manifests, patches, artifacts, experiment outputs and model context as hostile. Assets include host files, credentials, original repositories, execution policy and result integrity. Attacks include hooks, filters, submodules, LFS, external helpers, path traversal, symlinks, resource exhaustion, SSRF, rebinding, malicious SQL/HTML/CSV, unsafe deserialization and indirect prompt injection. Disable or isolate Git configuration, hooks and external helpers; never shell-interpolate inputs. Restrict paths, size, time and output. Container policy must be tested against escape and resource abuse and must not receive host credentials. Bind API to loopback, authenticate requests, validate origins/host and defend against rebinding; loopback alone is not authorization. Data exports must not include local secrets. Treat container and AI output as untrusted. These are design requirements, not verified controls.
+
+## Trust boundaries and verification plan
+
+| Entry | Threat | Required control and evidence |
+|---|---|---|
+| Local or remote Git | Hooks, filters, config, transport helpers, submodules or path escape | Isolate configuration and execution, disable network by default, use argv arrays and bounded operations; adversarial Git integration tests and source-worktree integrity checks. |
+| Build/test | Arbitrary commands, resource exhaustion, kernel attack | Explicit digest-bound approval, pinned available image, verified container isolation and budgets; real platform-specific adversarial tests. Containers are not a complete kernel security boundary. |
+| Browser → local API | Malicious website or DNS rebinding | Loopback binding plus per-session auth and strict host/origin validation; actual cross-origin and rebinding tests. |
+| Import/export | Malicious data, paths, SQL, HTML and CSV injection; secrets | Bounded validation and reference checks, parameterized SQL, safe rendering and CSV encoding, explicit export review; regression tests. |
+| AI evidence/tools | Prompt injection and unauthorized actions | Treat retrieved material as data, scope tool capabilities and require deterministic approvals; adversarial tests of the real orchestration path. |
+
+Risk acceptance, operating-system support and actual control effectiveness remain unverified until implementation and independent audit.
