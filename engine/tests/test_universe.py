@@ -147,6 +147,12 @@ def test_merge_changes_are_rejected_without_guessing_a_mainline(tmp_path: Path) 
     ])
     assert cli.exit_code == 0, cli.output
     assert json.loads(cli.output)["tree"] == expected
+    plan_file = tmp_path / "plan.json"
+    plan_file.write_bytes(repeated.canonical_bytes())
+    from_plan = CliRunner().invoke(app, ["universe-build-plan", str(tmp_path), str(plan_file)])
+    assert from_plan.exit_code == 0, from_plan.output
+    assert json.loads(from_plan.output)["plan_id"] == repeated.identity
+    assert json.loads(from_plan.output)["tree"] == expected
 
 
 @pytest.mark.parametrize("parent", [True, False, 1.0, "1", None])
@@ -166,6 +172,21 @@ def test_repeated_merge_selection_is_not_ambiguous() -> None:
     with pytest.raises(HistoryError, match="mix"):
         UniversePlan(REPOSITORY_ID, oid, (oid,), mainlines=((oid, 1),),
                      operation_mainlines=((1, 1),))
+
+
+def test_plan_import_rejects_ambiguous_or_invalid_json() -> None:
+    oid = "a" * 40
+    plan = UniversePlan(REPOSITORY_ID, oid, (oid, oid), operation_mainlines=((1, 1), (2, 2)))
+    assert UniversePlan.from_json(plan.canonical_bytes()).identity == plan.identity
+    invalid = [
+        b"{}", b"{" + b" " * 65536, b'{"version":"1","version":"1"}',
+        plan.canonical_bytes().replace(b'"mainline":1', b'"mainline":true'),
+        plan.canonical_bytes().replace(b'"apply_commit_diff"', b'"revert"'),
+        plan.canonical_bytes().replace(b'"version":"1"', b'"version":"2"'),
+    ]
+    for payload in invalid:
+        with pytest.raises(HistoryError):
+            UniversePlan.from_json(payload)
 
 
 def test_root_change_replays_onto_empty_commit(tmp_path: Path) -> None:

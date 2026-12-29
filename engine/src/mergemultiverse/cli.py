@@ -260,3 +260,27 @@ def universe_build(
     typer.echo(json.dumps(asdict(result)))
     if result.status != "constructed":
         raise typer.Exit(1)
+
+
+@app.command("universe-build-plan")
+def universe_build_plan(
+    repository: Path, plan_file: Path,
+    pack: Annotated[Path | None, typer.Option("--pack")] = None,
+) -> None:
+    """Build a universe from a bounded v1 JSON plan."""
+    from mergemultiverse.history import HistoryError
+    from mergemultiverse.universe import UniversePlan, construct_universe
+
+    try:
+        with plan_file.open("rb") as stream:
+            plan = UniversePlan.from_json(stream.read(65537))
+        result = construct_universe(repository, plan, pack_path=pack)
+    except HistoryError as exc:
+        typer.echo(f"Universe unavailable: {exc}", err=True)
+        raise typer.Exit(1) from exc
+    except (OSError, UnicodeError, ValueError) as exc:
+        typer.echo(f"Universe unavailable: {type(exc).__name__}", err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(json.dumps(asdict(result)))
+    if result.status != "constructed":
+        raise typer.Exit(1)

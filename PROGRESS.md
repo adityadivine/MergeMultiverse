@@ -275,3 +275,13 @@ reconstruct a merge. Offline isolated Ruff, mypy and pytest passed (113 passed,
 `18f7e240589228d82c3feaabe93a360b96eaccc92ae75878877442a8ab97528f`,
 runner `d7117acd7539e4391b71d91c65ef417bd5953d3f2508a8a08ec10d47f3e70090`.
 Hosted verification remains pending.
+
+Head 7499e39 passed Foundation 52466144253 and Planning 52466144264.
+Added bounded v1 JSON plan import with duplicate/unknown-field rejection,
+engine semantic checks and `universe-build-plan`; real Git replay verifies the
+imported plan ID and resulting tree. Offline isolated Ruff, mypy and pytest
+passed (114 passed, 1 skipped) under the previously recorded image and limits.
+Snapshot manifest `fd63b47cd4b239362aa373c1ee77de8fe5af4e89feda15b25e3771197f65e735`,
+runner `cf9e106c10c93bf73cb4bf3ac47ae87b8efb4e8562aa99b1ab5df74ea391610c`.
+Hosted CI for plan import remains pending. M03 still lacks a broader change
+provenance model and complete hostile-repository verification.

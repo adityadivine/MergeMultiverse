@@ -29,3 +29,7 @@ validation alone cannot check commit existence or merge parent semantics. The
 engine rejects repeated commits with commit-keyed mainlines; operation-indexed
 mainlines explicitly bind parents to occurrences. Other operation types,
 budget inputs and full investigation interchange remain future contracts.
+The local `universe-build-plan` command accepts at most 65,536 bytes of v1
+JSON, rejects duplicate and unknown fields, and checks engine-specific plan
+semantics before construction. Schema validation cannot establish that a
+repository UUID corresponds to the selected local repository.

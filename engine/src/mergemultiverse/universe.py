@@ -33,6 +33,53 @@ class UniversePlan:
     version: str = field(default="1", init=False)
     policy: str = field(default="git-apply-cached-3way-v1", init=False)
 
+    @classmethod
+    def from_json(cls, payload: bytes) -> UniversePlan:
+        """Parse a bounded v1 plan without accepting duplicate or unknown fields."""
+        if len(payload) > 65536:
+            raise HistoryError("Universe plan exceeds the size limit.")
+
+        def unique(pairs: list[tuple[str, object]]) -> dict[str, object]:
+            result: dict[str, object] = {}
+            for key, value in pairs:
+                if key in result:
+                    raise HistoryError("Duplicate universe plan field.")
+                result[key] = value
+            return result
+
+        try:
+            data = json.loads(payload, object_pairs_hook=unique)
+        except (UnicodeError, ValueError, RecursionError) as exc:
+            raise HistoryError("Invalid universe plan JSON.") from exc
+        if not isinstance(data, dict) or set(data) != {
+            "version", "repository_id", "base", "reference", "operations", "policy"
+        }:
+            raise HistoryError("Invalid universe plan fields.")
+        if data["version"] != "1" or data["policy"] != "git-apply-cached-3way-v1":
+            raise HistoryError("Unsupported universe plan version or policy.")
+        repo, base, reference, operations = (
+            data["repository_id"], data["base"], data["reference"], data["operations"]
+        )
+        if (not isinstance(repo, str) or not isinstance(base, str)
+                or (reference is not None and not isinstance(reference, str))
+                or not isinstance(operations, list) or len(operations) > 30):
+            raise HistoryError("Invalid universe plan values.")
+        changes: list[str] = []
+        mainlines: list[tuple[int, int]] = []
+        for index, operation in enumerate(operations, start=1):
+            if (not isinstance(operation, dict) or set(operation) not in (
+                    {"kind", "commit"}, {"kind", "commit", "mainline"})
+                    or operation["kind"] != "apply_commit_diff"
+                    or not isinstance(operation["commit"], str)):
+                raise HistoryError("Invalid universe plan operation.")
+            changes.append(operation["commit"])
+            if "mainline" in operation:
+                parent = operation["mainline"]
+                if type(parent) is not int or not 1 <= parent <= 1000:
+                    raise HistoryError("Invalid universe plan mainline.")
+                mainlines.append((index, parent))
+        return cls(repo, base, tuple(changes), reference, operation_mainlines=tuple(mainlines))
+
     def __post_init__(self) -> None:
         try:
             identity = str(UUID(self.repository_id))

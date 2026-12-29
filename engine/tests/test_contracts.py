@@ -39,6 +39,7 @@ def test_universe_plan_contract_matches_engine_encoding() -> None:
     ))
     assert plan.canonical_bytes().decode("ascii") == vector["canonical"]
     assert plan.identity == vector["sha256"]
+    assert UniversePlan.from_json(json.dumps(example).encode()).identity == vector["sha256"]
     assert [(op.kind, op.commit, op.mainline) for op in plan.operations] == [
         ("apply_commit_diff", operations[0]["commit"], None),
         ("apply_commit_diff", operations[1]["commit"], 2),
