@@ -643,7 +643,9 @@ def verify_raw_commit(sha: str, raw: bytes) -> bytes:
     return raw
 
 
-def public_verified_signed_commit(owner: str, name: str, sha: str) -> bytes:
+def _public_verified_commit(
+    owner: str, name: str, sha: str, *, signed_only: bool,
+) -> bytes:
     """Reconstruct supported signed commits; reject unverifiable representations.
 
     GitHub exposes a signed payload and signature for some commits, not a
@@ -660,6 +662,12 @@ def public_verified_signed_commit(owner: str, name: str, sha: str) -> bytes:
         if not isinstance(obj, dict) or obj.get("sha") != sha:
             raise ValueError("Commit identity mismatch")
         verification = obj.get("verification")
+        if not signed_only and not (
+            isinstance(verification, dict) and verification.get("signature")
+        ):
+            from mergemultiverse.unsigned_commit import reconstruct_unsigned_commit
+
+            return reconstruct_unsigned_commit(sha, obj)
         if not isinstance(verification, dict):
             raise ValueError("Missing verification payload")
         payload = verification.get("payload")
@@ -674,3 +682,13 @@ def public_verified_signed_commit(owner: str, name: str, sha: str) -> bytes:
     except (ValueError, TypeError, UnicodeError, RecursionError) as exc:
         raise GitHubError("Raw commit representation unavailable.") from exc
     return verify_raw_commit(sha, raw)
+
+
+def public_verified_signed_commit(owner: str, name: str, sha: str) -> bytes:
+    """Acquire a supported signed commit, verifying its object identity."""
+    return _public_verified_commit(owner, name, sha, signed_only=True)
+
+
+def public_verified_commit(owner: str, name: str, sha: str) -> bytes:
+    """Acquire a reconstructable signed or unsigned commit anonymously."""
+    return _public_verified_commit(owner, name, sha, signed_only=False)
