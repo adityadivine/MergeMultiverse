@@ -140,3 +140,21 @@ This supersedes the earlier outstanding snapshot cache integration item.
 General remote Git transport is still not implemented. The cache does not
 prove repository membership, and a cached snapshot is not a complete clone.
 Final acceptance review and documentation reconciliation remain required.
+
+
+## M02 acceptance review
+
+PLAN.md defines the milestone gate as real Git, unchanged sources and explicit
+history limitations. Local inspection implements bounded private snapshots,
+real Git integrity checks and pinned history traversal. Remote metadata and
+verified object acquisition supplement this local workflow, but do not provide
+general Git transport. The architecture and security boundaries are recorded in
+docs/architecture/M02_OBJECT_ACQUISITION.md and
+docs/security/M02_ACQUISITION_BOUNDARIES.md.
+
+The maintainer reported green CI through c433cf1. Documentation commits
+4a8a2e8 and 619c06d follow that checkpoint. Before marking the PR ready,
+confirm exact-head checks and reconcile the full repository acquisition
+requirements with the limited remote implementation. Do not interpret the
+short milestone gate as permission to silently waive broader requirements.
+M02 remains draft pending that determination.
