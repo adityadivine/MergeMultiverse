@@ -11,7 +11,7 @@ from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, gettempdir
 
 
 class HistoryError(Exception):
@@ -35,14 +35,28 @@ class History:
     next_offset: int | None
 
 
-def _git(root: Path, *args: str, object_dir: Path | None = None) -> bytes:
-    env = {key: value for key, value in os.environ.items() if not key.upper().startswith("GIT_")}
-    env.update({"GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull,
-                "GIT_TERMINAL_PROMPT": "0", "GIT_NO_REPLACE_OBJECTS": "1",
-                "GIT_NO_LAZY_FETCH": "1", "GIT_OPTIONAL_LOCKS": "0"})
+def _git(
+    root: Path, *args: str, object_dir: Path | None = None, synthetic: bool = False,
+) -> bytes:
+    # Never inherit repository-controlled PATH entries, credentials, or Git variables.
+    executable = next((path for path in ("/usr/bin/git", "/bin/git", "/usr/local/bin/git")
+                       if Path(path).is_file()), None)
+    if executable is None:
+        raise HistoryError("Git is unavailable in the supported system locations.")
+    env = {"PATH": "/usr/bin:/bin:/usr/local/bin", "LC_ALL": "C",
+           "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull,
+           "GIT_TERMINAL_PROMPT": "0", "GIT_NO_REPLACE_OBJECTS": "1",
+           "GIT_NO_LAZY_FETCH": "1", "GIT_OPTIONAL_LOCKS": "0"}
     if object_dir is not None:
         env["GIT_OBJECT_DIRECTORY"] = str(object_dir)
-    command = ["git", "--no-pager", "-c", "protocol.allow=never",
+    if synthetic:
+        env.update({"GIT_AUTHOR_NAME": "MergeMultiverse",
+                    "GIT_AUTHOR_EMAIL": "universe@local.invalid",
+                    "GIT_AUTHOR_DATE": "2000-01-01T00:00:00Z",
+                    "GIT_COMMITTER_NAME": "MergeMultiverse",
+                    "GIT_COMMITTER_EMAIL": "universe@local.invalid",
+                    "GIT_COMMITTER_DATE": "2000-01-01T00:00:00Z"})
+    command = [executable, "--no-pager", "-c", "protocol.allow=never",
                "-c", "core.fsmonitor=false", "-c", "core.hooksPath=",
                "-C", str(root), *args]
     try:
@@ -94,6 +108,9 @@ def _isolated_metadata(root: Path) -> Iterator[tuple[Path, Path]]:
         raise HistoryError("Secure Git metadata snapshots are unsupported on this platform.")
     if len(root.parts) > 64:
         raise HistoryError("Repository path nesting limit exceeded.")
+    temporary_root = Path(gettempdir()).resolve()
+    if temporary_root.is_relative_to(root):
+        raise HistoryError("Temporary directory must be outside the source repository.")
     directory_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
     file_flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
     deadline = time.monotonic() + 30

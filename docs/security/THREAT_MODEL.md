@@ -30,3 +30,6 @@ Public default-branch resolution fetches metadata and then resolves the observed
 
 
 The token is validated before use and selected output fields are checked for accidental token inclusion. Redirects and proxies remain disabled for authenticated requests. These controls have fixture tests, not a live private-repository verification. Repository names, branch names and other selected metadata from an authenticated request may themselves be sensitive.
+
+
+The M03 preview applies bounded patches to a private bare-repository index, without checkout; source repository configuration is not copied and Git receives a minimal environment and a system executable path. This reduces helper and worktree exposure but has not undergone a complete hostile-repository audit. Synthetic objects are discarded, and no build or test from the analyzed repository is executed. Do not use the preview on untrusted or concurrently modified repositories.

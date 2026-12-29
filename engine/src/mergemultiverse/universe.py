@@ -1,0 +1,154 @@
+"""Construct bounded alternative trees in an isolated temporary Git index."""
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from uuid import UUID
+
+from mergemultiverse.history import HistoryError, _git, _isolated_metadata
+
+
+@dataclass(frozen=True)
+class UniversePlan:
+    repository_id: str
+    base: str
+    changes: tuple[str, ...]
+    reference: str | None = None
+    version: str = field(default="1", init=False)
+    policy: str = field(default="git-apply-cached-3way-v1", init=False)
+
+    def __post_init__(self) -> None:
+        try:
+            identity = str(UUID(self.repository_id))
+        except (ValueError, TypeError, AttributeError) as exc:
+            raise HistoryError("Repository identity must be a UUID.") from exc
+        if identity != self.repository_id:
+            raise HistoryError("Repository identity must be a canonical UUID.")
+        if len(self.changes) > 30:
+            raise HistoryError("A universe supports at most 30 changes.")
+        identifiers = (self.base, *self.changes)
+        if self.reference is not None:
+            identifiers += (self.reference,)
+        if any(not isinstance(oid, str) or not re.fullmatch(r"[a-f0-9]{40}", oid)
+               for oid in identifiers):
+            raise HistoryError("Base and changes must be full lowercase SHA-1 IDs.")
+
+    def canonical_bytes(self) -> bytes:
+        data = {"version": self.version, "repository_id": self.repository_id, "base": self.base,
+                "reference": self.reference,
+                "operations": [{"kind": "apply_commit_diff", "commit": oid}
+                               for oid in self.changes],
+                "policy": self.policy}
+        return json.dumps(data, sort_keys=True, separators=(",", ":"),
+                          ensure_ascii=True).encode("ascii")
+
+    @property
+    def identity(self) -> str:
+        return hashlib.sha256(self.canonical_bytes()).hexdigest()
+
+
+@dataclass(frozen=True)
+class UniverseResult:
+    plan_id: str
+    plan: UniversePlan
+    status: str
+    tree: str | None
+    commit: str | None
+    failed_operation: int | None
+    limitation: str | None
+    git_version: str
+    reference_quality: str = "UNAVAILABLE_REFERENCE"
+    objects_persisted: bool = False
+
+
+def _oid(raw: bytes) -> str:
+    result = raw.decode("ascii").strip()
+    if not re.fullmatch(r"[a-f0-9]{40}", result):
+        raise HistoryError("Git returned an invalid object ID.")
+    return result
+
+
+def construct_universe(repository: Path, plan: UniversePlan) -> UniverseResult:
+    """Apply single-parent commit diffs to a private index without a checkout.
+
+    This preview is not a Git cherry-pick or a merge reconstruction. It does not
+    execute repository code. Merge commits and shallow repositories fail closed.
+    """
+    root = repository.resolve()
+    if not root.is_dir():
+        raise HistoryError("Repository directory is unavailable.")
+    deadline = time.monotonic() + 120
+    with _isolated_metadata(root) as (shadow, objects):
+        version = _git(shadow, "--version").decode("ascii", errors="replace").strip()
+        match = re.match(r"git version (\d+)\.(\d+)", version)
+        if match is None or tuple(map(int, match.groups())) < (2, 36):
+            raise HistoryError("Git 2.36 or newer is required.")
+        if _git(shadow, "rev-parse", "--is-shallow-repository") == b"true\n":
+            raise HistoryError("Universe construction is unavailable for shallow repositories.")
+        _git(shadow, "fsck", "--strict", "--full", "--no-reflogs", "--no-dangling",
+             "--no-progress", object_dir=objects)
+        base = _oid(_git(shadow, "rev-parse", "--verify", "--end-of-options",
+                         f"{plan.base}^{{commit}}", object_dir=objects))
+        if base != plan.base:
+            raise HistoryError("Base is not the requested commit.")
+        reference_tree = None
+        if plan.reference is not None:
+            reference = _oid(_git(shadow, "rev-parse", "--verify", "--end-of-options",
+                                  f"{plan.reference}^{{commit}}", object_dir=objects))
+            if reference != plan.reference:
+                raise HistoryError("Reference is not the requested commit.")
+            reference_tree = _oid(_git(shadow, "rev-parse", "--verify", "--end-of-options",
+                                       f"{reference}^{{tree}}", object_dir=objects))
+        incomplete_quality = ("PARTIAL_REFERENCE" if reference_tree is not None
+                              else "UNAVAILABLE_REFERENCE")
+        _git(shadow, "read-tree", base, object_dir=objects)
+        current = base
+        for index, change in enumerate(plan.changes):
+            if time.monotonic() > deadline:
+                return UniverseResult(
+                    plan.identity, plan, "failed", None, None, index,
+                    "Construction time budget exceeded.", version, incomplete_quality,
+                )
+            parents = _git(shadow, "rev-list", "--parents", "--max-count=1", change,
+                           object_dir=objects).decode("ascii").split()
+            if not parents or any(not re.fullmatch(r"[a-f0-9]{40}", oid) for oid in parents):
+                raise HistoryError("Invalid or unavailable change commit.")
+            if len(parents) != 2:
+                return UniverseResult(
+                    plan.identity, plan, "unsupported", None, None, index,
+                    "Root and merge changes need explicit semantics.", version, incomplete_quality,
+                )
+            patch = _git(shadow, "diff-tree", "--binary", "--full-index", "--no-renames",
+                         "--no-ext-diff", "--no-textconv", "-r", "-p", parents[1], parents[0],
+                         object_dir=objects)
+            if patch:
+                patch_file = shadow / "universe.patch"
+                patch_file.write_bytes(patch)
+                try:
+                    _git(shadow, "apply", "--cached", "--3way", "--", str(patch_file),
+                         object_dir=objects)
+                except HistoryError:
+                    unmerged = _git(shadow, "ls-files", "--unmerged", "-z", object_dir=objects)
+                    status = "conflict" if unmerged else "failed"
+                    return UniverseResult(
+                        plan.identity, plan, status, None, None, index,
+                        "Commit diff could not be applied.", version, incomplete_quality,
+                    )
+            tree = _oid(_git(shadow, "write-tree", object_dir=objects))
+            current = _oid(_git(shadow, "commit-tree", tree, "-p", current, "-m",
+                                f"Replay {change}", object_dir=objects, synthetic=True))
+        tree = _oid(_git(shadow, "rev-parse", "--verify", "--end-of-options",
+                         f"{current}^{{tree}}", object_dir=objects))
+        quality = ("UNAVAILABLE_REFERENCE" if reference_tree is None else
+                   "EXACT_TREE_MATCH" if tree == reference_tree else
+                   "RECONSTRUCTED_WITH_LIMITATIONS")
+        limitation = "Synthetic objects are temporary; runtime behavior is not tested."
+        if quality == "RECONSTRUCTED_WITH_LIMITATIONS":
+            limitation = "Selected reference tree differs. " + limitation
+        return UniverseResult(
+            plan.identity, plan, "constructed", tree, current, None, limitation, version, quality,
+        )

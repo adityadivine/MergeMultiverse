@@ -370,3 +370,43 @@ def test_rename_detection_reports_budget_skip(tmp_path: Path) -> None:
     assert result.rename_detection == "skipped_budget"
     assert len(result.files) == 202
     assert {item.status for item in result.files} == {"A", "D"}
+
+
+def test_git_subprocess_does_not_inherit_credentials_or_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from mergemultiverse import history
+
+    git(tmp_path, "init")
+    git(tmp_path, "config", "user.name", "Fixture")
+    git(tmp_path, "config", "user.email", "fixture@example.invalid")
+    (tmp_path / "file").write_text("fixture", encoding="utf-8")
+    git(tmp_path, "add", "file")
+    git(tmp_path, "commit", "-m", "fixture")
+    real_popen = history.subprocess.Popen
+    calls: list[tuple[object, dict]] = []
+
+    def tracked_popen(args: object, **kwargs: object) -> object:
+        calls.append((args, kwargs))
+        return real_popen(args, **kwargs)
+
+    monkeypatch.setenv("MERGEMULTIVERSE_GITHUB_TOKEN", "test_secret_value")
+    monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.setattr(history.subprocess, "Popen", tracked_popen)
+    inspect_history(tmp_path)
+    assert calls
+    for args, kwargs in calls:
+        assert args[0] in {"/usr/bin/git", "/bin/git", "/usr/local/bin/git"}
+        assert kwargs["env"]["PATH"] == "/usr/bin:/bin:/usr/local/bin"
+        assert "MERGEMULTIVERSE_GITHUB_TOKEN" not in kwargs["env"]
+
+
+def test_temporary_directory_cannot_overlap_source(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from mergemultiverse import history
+
+    git(tmp_path, "init")
+    monkeypatch.setattr(history, "gettempdir", lambda: str(tmp_path))
+    with pytest.raises(HistoryError, match="outside the source"):
+        inspect_history(tmp_path)

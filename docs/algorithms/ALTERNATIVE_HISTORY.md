@@ -1,3 +1,10 @@
 # Alternative histories
 
 A plan identifies a base and ordered explicit operations. Cherry-pick, patch application, merge reconstruction and revert are different interventions. A merge requires explicit parent/mainline semantics. Build in a disposable isolated repository with controlled Git settings; preserve conflicts and failures rather than guessing resolutions. Derive plan identity from a documented canonical encoding. Compare resulting tree hashes separately from synthetic history hashes. Reconstruct the historical reference and compare with the actual target tree when possible; classify exact, limited, partial or unavailable and propagate that qualification into conclusions.
+
+
+## M03 stacked preview
+
+A canonical plan contains a caller-supplied repository UUID, pinned base, ordered commit IDs, optional selected reference, version and the explicit `git-apply-cached-3way-v1` policy. The plan ID is SHA-256 of its compact, sorted-key ASCII JSON encoding. For single-parent commits only, Git generates a binary full-index diff and applies it to a private index with three-way fallback. Synthetic commits use fixed author/committer identities and timestamps; the original worktree and Git metadata are not written. This policy is not semantically identical to cherry-pick, a rebase, or merge reconstruction. Root and merge commits are rejected, without guessing a mainline.
+
+The private objects are deleted at return. The result explicitly marks them as not persisted and does not claim runtime behavior. If a user-selected reference commit is supplied, compare its tree to the resulting tree: matching is `EXACT_TREE_MATCH`, differing is `RECONSTRUCTED_WITH_LIMITATIONS`; failure before comparison is `PARTIAL_REFERENCE`. Without a selected reference the quality is `UNAVAILABLE_REFERENCE`. Equality of trees does not prove equality of histories or of all behavior. Global snapshot atomicity, persistence, additional operations, arbitrary merge semantics and broad security verification remain open.

@@ -3,6 +3,7 @@ import json
 import os
 from dataclasses import asdict
 from pathlib import Path
+from typing import Annotated
 
 import typer
 
@@ -18,7 +19,8 @@ def main() -> None:
 def status() -> None:
     """Show implemented capabilities."""
     typer.echo(
-        "Local history preview available; universe construction and experiments are unavailable."
+        "Local history and temporary replay previews available; "
+        "runtime experiments are unavailable."
     )
 
 
@@ -109,3 +111,27 @@ def github_default(owner: str, name: str, authenticated: bool = False) -> None:
         typer.echo(f"GitHub default branch unavailable: {exc}", err=True)
         raise typer.Exit(1) from exc
     typer.echo(json.dumps(asdict(result)))
+
+
+@app.command("universe-build")
+def universe_build(
+    repository: Path, repository_id: str, base: str,
+    change: Annotated[list[str] | None, typer.Option("--change")] = None,
+    reference: str | None = None,
+) -> None:
+    """Build a temporary universe by applying ordered single-parent commit diffs."""
+    from mergemultiverse.history import HistoryError
+    from mergemultiverse.universe import UniversePlan, construct_universe
+
+    try:
+        plan = UniversePlan(repository_id, base, tuple(change or ()), reference)
+        result = construct_universe(repository, plan)
+    except HistoryError as exc:
+        typer.echo(f"Universe unavailable: {exc}", err=True)
+        raise typer.Exit(1) from exc
+    except (OSError, UnicodeError, ValueError) as exc:
+        typer.echo(f"Universe unavailable: {type(exc).__name__}", err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(json.dumps(asdict(result)))
+    if result.status != "constructed":
+        raise typer.Exit(1)

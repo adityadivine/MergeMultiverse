@@ -1,0 +1,121 @@
+import json
+import subprocess
+from pathlib import Path
+
+import pytest
+from typer.testing import CliRunner
+
+from mergemultiverse.cli import app
+from mergemultiverse.history import HistoryError
+from mergemultiverse.universe import UniversePlan, construct_universe
+
+REPOSITORY_ID = "f6e2e1c4-93ba-4591-81ca-35c5594beabd"
+
+
+def git(root: Path, *args: str) -> str:
+    return subprocess.check_output(["git", "-C", str(root), *args],
+                                   stderr=subprocess.DEVNULL).decode().strip()
+
+
+def init(root: Path) -> str:
+    git(root, "init")
+    git(root, "config", "user.name", "Fixture")
+    git(root, "config", "user.email", "fixture@example.invalid")
+    (root / "base.txt").write_text("base\n", encoding="utf-8")
+    git(root, "add", "base.txt")
+    git(root, "commit", "-m", "base")
+    return git(root, "rev-parse", "HEAD")
+
+
+def test_independent_replays_have_same_tree_and_distinct_history(tmp_path: Path) -> None:
+    base = init(tmp_path)
+    git(tmp_path, "checkout", "-b", "change-a")
+    (tmp_path / "a.txt").write_text("A\n", encoding="utf-8")
+    git(tmp_path, "add", "a.txt")
+    git(tmp_path, "commit", "-m", "A")
+    a = git(tmp_path, "rev-parse", "HEAD")
+    git(tmp_path, "checkout", "-b", "change-b", base)
+    (tmp_path / "b.txt").write_text("B\n", encoding="utf-8")
+    git(tmp_path, "add", "b.txt")
+    git(tmp_path, "commit", "-m", "B")
+    b = git(tmp_path, "rev-parse", "HEAD")
+    git(tmp_path, "checkout", "change-a")
+    git(tmp_path, "cherry-pick", b)
+    expected_tree = git(tmp_path, "rev-parse", "HEAD^{tree}")
+    reference = git(tmp_path, "rev-parse", "HEAD")
+    git(tmp_path, "checkout", "change-b")
+    (tmp_path / "base.txt").write_text("uncommitted\n", encoding="utf-8")
+    before = git(tmp_path, "status", "--porcelain")
+    ab = UniversePlan(REPOSITORY_ID, base, (a, b), reference)
+    ba = UniversePlan(REPOSITORY_ID, base, (b, a), reference)
+    result_ab = construct_universe(tmp_path, ab)
+    result_ba = construct_universe(tmp_path, ba)
+    assert result_ab.status == result_ba.status == "constructed"
+    assert result_ab.tree == result_ba.tree == expected_tree
+    assert result_ab.commit != result_ba.commit and ab.identity != ba.identity
+    assert result_ab.reference_quality == result_ba.reference_quality == "EXACT_TREE_MATCH"
+    assert not result_ab.objects_persisted
+    mismatch = construct_universe(tmp_path, UniversePlan(REPOSITORY_ID, base, (a, b), a))
+    assert mismatch.reference_quality == "RECONSTRUCTED_WITH_LIMITATIONS"
+    assert mismatch.limitation and "reference tree differs" in mismatch.limitation
+    assert construct_universe(tmp_path, ab) == result_ab
+    cli = CliRunner().invoke(
+        app, ["universe-build", str(tmp_path), REPOSITORY_ID, base, "--change", a, "--change", b,
+              "--reference", reference]
+    )
+    assert cli.exit_code == 0, cli.output
+    assert json.loads(cli.output)["tree"] == expected_tree
+    assert json.loads(cli.output)["reference_quality"] == "EXACT_TREE_MATCH"
+    assert json.loads(cli.output)["objects_persisted"] is False
+    assert str(tmp_path) not in cli.output
+    assert git(tmp_path, "status", "--porcelain") == before
+    assert (tmp_path / "base.txt").read_text(encoding="utf-8") == "uncommitted\n"
+
+
+def test_conflict_is_not_reported_as_constructed(tmp_path: Path) -> None:
+    base = init(tmp_path)
+    git(tmp_path, "checkout", "-b", "change-a")
+    (tmp_path / "base.txt").write_text("A\n", encoding="utf-8")
+    git(tmp_path, "commit", "-am", "A")
+    a = git(tmp_path, "rev-parse", "HEAD")
+    git(tmp_path, "checkout", "-b", "change-b", base)
+    (tmp_path / "base.txt").write_text("B\n", encoding="utf-8")
+    git(tmp_path, "commit", "-am", "B")
+    b = git(tmp_path, "rev-parse", "HEAD")
+    result = construct_universe(tmp_path, UniversePlan(REPOSITORY_ID, base, (a, b)))
+    assert result.status == "conflict"
+    assert result.failed_operation == 1
+    assert result.tree is None and result.commit is None
+    assert result.reference_quality == "UNAVAILABLE_REFERENCE"
+
+
+def test_invalid_plans_and_root_changes_are_explicit(tmp_path: Path) -> None:
+    base = init(tmp_path)
+    with pytest.raises(HistoryError, match="UUID"):
+        UniversePlan("private/path", base, ())
+    with pytest.raises(HistoryError, match="SHA-1"):
+        UniversePlan(REPOSITORY_ID, "HEAD", ())
+    with pytest.raises(HistoryError, match="at most 30"):
+        UniversePlan(REPOSITORY_ID, base, (base,) * 31)
+    result = construct_universe(tmp_path, UniversePlan(REPOSITORY_ID, base, (base,)))
+    assert result.status == "unsupported"
+    assert result.tree is None and result.failed_operation == 0
+
+
+def test_merge_changes_are_rejected_without_guessing_a_mainline(tmp_path: Path) -> None:
+    base = init(tmp_path)
+    branch = git(tmp_path, "branch", "--show-current")
+    git(tmp_path, "checkout", "-b", "side")
+    (tmp_path / "side").write_text("side", encoding="utf-8")
+    git(tmp_path, "add", "side")
+    git(tmp_path, "commit", "-m", "side")
+    git(tmp_path, "checkout", branch)
+    (tmp_path / "main").write_text("main", encoding="utf-8")
+    git(tmp_path, "add", "main")
+    git(tmp_path, "commit", "-m", "main")
+    git(tmp_path, "merge", "--no-ff", "--no-edit", "side")
+    merge = git(tmp_path, "rev-parse", "HEAD")
+    result = construct_universe(tmp_path, UniversePlan(REPOSITORY_ID, base, (merge,), merge))
+    assert result.status == "unsupported"
+    assert result.reference_quality == "PARTIAL_REFERENCE"
+    assert result.tree is None and result.commit is None
