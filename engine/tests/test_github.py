@@ -669,3 +669,30 @@ def test_raw_commit_identity_verification():
         verify_raw_commit(oid, b"x" * (1024 * 1024 + 1))
     with pytest.raises(GitHubError, match="SHA-1"):
         verify_raw_commit("invalid", raw)
+
+
+def test_snapshot_reopens_from_cache(tmp_path, monkeypatch):
+    from mergemultiverse import github
+    from mergemultiverse.object_cache import ObjectCache, object_id
+
+    blob = b"snapshot content"
+    blob_oid = object_id("blob", blob)
+    raw_tree = b"100644 file.txt\0" + bytes.fromhex(blob_oid)
+    tree_oid = object_id("tree", raw_tree)
+    entry = github.RemoteTreeEntry("file.txt", "100644", "blob", blob_oid)
+    tree = github.RemoteTree(tree_oid, (entry,), False, "", "")
+    monkeypatch.setattr(github, "public_verified_tree", lambda *args: tree)
+    monkeypatch.setattr(github, "public_verified_blob", lambda *args: blob)
+    path = tmp_path / "objects.sqlite3"
+    with ObjectCache(path) as cache:
+        first = github.acquire_verified_snapshot("owner", "repo", tree_oid, cache=cache)
+        assert cache.stats()["entries"] == 2
+
+    def unexpected_fetch(*args):
+        pytest.fail("A cached snapshot must not fetch remote objects")
+
+    monkeypatch.setattr(github, "public_verified_tree", unexpected_fetch)
+    monkeypatch.setattr(github, "public_verified_blob", unexpected_fetch)
+    with ObjectCache(path) as cache:
+        second = github.acquire_verified_snapshot("owner", "repo", tree_oid, cache=cache)
+    assert first == second
