@@ -30,7 +30,10 @@ def show_history(
 
     try:
         result = inspect_history(repository, revision, limit, offset)
-    except (HistoryError, OSError, UnicodeError, ValueError) as exc:
+    except HistoryError as exc:
+        typer.echo(f"History unavailable: {exc}", err=True)
+        raise typer.Exit(1) from exc
+    except (OSError, UnicodeError, ValueError) as exc:
         typer.echo(f"History unavailable: {type(exc).__name__}", err=True)
         raise typer.Exit(1) from exc
     typer.echo(json.dumps(asdict(result)))

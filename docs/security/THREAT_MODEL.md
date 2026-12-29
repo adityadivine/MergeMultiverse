@@ -13,3 +13,8 @@ Treat repositories, Git metadata and configuration, remote URLs, manifests, patc
 | AI evidence/tools | Prompt injection and unauthorized actions | Treat retrieved material as data, scope tool capabilities and require deterministic approvals; adversarial tests of the real orchestration path. |
 
 Risk acceptance, operating-system support and actual control effectiveness remain unverified until implementation and independent audit.
+
+
+## M02 history reader (in progress)
+
+The working-tree reader copies bounded Git metadata and objects into a temporary repository using POSIX descriptor-relative no-follow opens; it does not copy source Git configuration. It rejects alternate stores, symlinks, hard links, filesystem crossings, large snapshots and metadata that changes while being copied. Synthetic tests cover malformed source configuration, packed refs, shallow history, a symlink swap and a file mutation during copying. Windows and platforms lacking these APIs fail closed. The copy is not an atomic snapshot of the whole repository; concurrently changing refs and objects can still yield an incomplete or inconsistent view, and object integrity verification and broader adversarial review remain outstanding. Do not use this preview with untrusted or concurrently modified repositories. Network safety of future remote acquisition remains unverified.

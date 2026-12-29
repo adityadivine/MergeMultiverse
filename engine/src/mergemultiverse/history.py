@@ -3,10 +3,15 @@ from __future__ import annotations
 
 import os
 import re
+import stat
 import subprocess
 import threading
+import time
+from collections.abc import Iterator
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 
 class HistoryError(Exception):
@@ -30,11 +35,13 @@ class History:
     next_offset: int | None
 
 
-def _git(root: Path, *args: str) -> bytes:
+def _git(root: Path, *args: str, object_dir: Path | None = None) -> bytes:
     env = {key: value for key, value in os.environ.items() if not key.upper().startswith("GIT_")}
     env.update({"GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull,
                 "GIT_TERMINAL_PROMPT": "0", "GIT_NO_REPLACE_OBJECTS": "1",
                 "GIT_NO_LAZY_FETCH": "1", "GIT_OPTIONAL_LOCKS": "0"})
+    if object_dir is not None:
+        env["GIT_OBJECT_DIRECTORY"] = str(object_dir)
     command = ["git", "--no-pager", "-c", "protocol.allow=never",
                "-c", "core.fsmonitor=false", "-c", "core.hooksPath=",
                "-C", str(root), *args]
@@ -75,6 +82,128 @@ def _git(root: Path, *args: str) -> bytes:
     return b"".join(chunks)
 
 
+@contextmanager
+def _isolated_metadata(root: Path) -> Iterator[tuple[Path, Path]]:
+    """Copy bounded Git objects and refs with descriptor-relative no-follow opens.
+
+    This intentionally fails closed on platforms without the required POSIX APIs.
+    The source is read only; Git sees only the resulting temporary repository.
+    """
+    if not (all(hasattr(os, name) for name in ("O_NOFOLLOW", "O_DIRECTORY", "O_NONBLOCK"))
+            and os.open in os.supports_dir_fd and os.scandir in os.supports_fd):
+        raise HistoryError("Secure Git metadata snapshots are unsupported on this platform.")
+    if len(root.parts) > 64:
+        raise HistoryError("Repository path nesting limit exceeded.")
+    directory_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    file_flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+    deadline = time.monotonic() + 30
+    count = 0
+    total = 0
+    object_limit = 256 * 1024 * 1024
+    metadata_limit = 8 * 1024 * 1024
+    metadata_bytes = 0
+
+    def changed(before: os.stat_result, after: os.stat_result) -> bool:
+        old = (before.st_dev, before.st_ino, before.st_mode, before.st_nlink, before.st_size,
+               before.st_mtime_ns, before.st_ctime_ns)
+        new = (after.st_dev, after.st_ino, after.st_mode, after.st_nlink, after.st_size,
+               after.st_mtime_ns, after.st_ctime_ns)
+        return old != new
+
+    def budget() -> None:
+        if count > 200000 or time.monotonic() > deadline:
+            raise HistoryError("Git snapshot inspection limit exceeded.")
+
+    def copy_file(parent: int, name: str, target: Path, *, metadata: bool) -> None:
+        nonlocal count, total, metadata_bytes
+        count += 1
+        budget()
+        descriptor = os.open(name, file_flags, dir_fd=parent)
+        try:
+            before = os.fstat(descriptor)
+            if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1:
+                raise HistoryError("Unsupported Git metadata file or hard link.")
+            if before.st_dev != source_device:
+                raise HistoryError("Git metadata crosses a filesystem boundary.")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with target.open("xb") as output:
+                while chunk := os.read(descriptor, 1024 * 1024):
+                    total += len(chunk)
+                    if metadata:
+                        metadata_bytes += len(chunk)
+                    if total > object_limit or metadata_bytes > metadata_limit:
+                        raise HistoryError("Git snapshot size limit exceeded.")
+                    budget()
+                    output.write(chunk)
+            if changed(before, os.fstat(descriptor)):
+                raise HistoryError("Git metadata changed during snapshot.")
+        finally:
+            os.close(descriptor)
+
+    def copy_tree(source: int, target: Path, *, metadata: bool, depth: int = 0) -> None:
+        nonlocal count
+        if depth > 64:
+            raise HistoryError("Git metadata nesting limit exceeded.")
+        before = os.fstat(source)
+        if before.st_dev != source_device:
+            raise HistoryError("Git metadata crosses a filesystem boundary.")
+        target.mkdir(parents=True, exist_ok=True)
+        with os.scandir(source) as entries:
+            for entry in entries:
+                budget()
+                if entry.is_symlink():
+                    raise HistoryError("Symbolic Git metadata is not supported.")
+                if not metadata and depth == 1 and entry.name in ("alternates", "http-alternates"):
+                    raise HistoryError("Alternate Git object stores are not supported.")
+                if entry.is_dir(follow_symlinks=False):
+                    count += 1
+                    budget()
+                    descriptor = os.open(entry.name, directory_flags, dir_fd=source)
+                    try:
+                        copy_tree(descriptor, target / entry.name, metadata=metadata,
+                                  depth=depth + 1)
+                    finally:
+                        os.close(descriptor)
+                else:
+                    copy_file(source, entry.name, target / entry.name, metadata=metadata)
+        if changed(before, os.fstat(source)):
+            raise HistoryError("Git metadata changed during snapshot.")
+
+    try:
+        with ExitStack() as stack, TemporaryDirectory(prefix="mergemultiverse-") as temporary:
+            descriptor = os.open("/", directory_flags)
+            stack.callback(os.close, descriptor)
+            for part in root.parts[1:]:
+                descriptor = os.open(part, directory_flags, dir_fd=descriptor)
+                stack.callback(os.close, descriptor)
+            source = os.open(".git", directory_flags, dir_fd=descriptor)
+            stack.callback(os.close, source)
+            source_device = os.fstat(source).st_dev
+            shadow = Path(temporary)
+            _git(shadow, "init", "--bare", "--template=", ".")
+            # git init creates these paths; replace only in this private temporary directory.
+            (shadow / "HEAD").unlink()
+            copy_file(source, "HEAD", shadow / "HEAD", metadata=True)
+            for name in ("packed-refs", "shallow"):
+                try:
+                    copy_file(source, name, shadow / name, metadata=True)
+                except FileNotFoundError:
+                    pass
+            try:
+                refs = os.open("refs", directory_flags, dir_fd=source)
+            except FileNotFoundError:
+                refs = None
+            if refs is not None:
+                stack.callback(os.close, refs)
+                copy_tree(refs, shadow / "refs", metadata=True)
+            objects = os.open("objects", directory_flags, dir_fd=source)
+            stack.callback(os.close, objects)
+            copy_tree(objects, shadow / "objects", metadata=False)
+            yield shadow, shadow / "objects"
+    except OSError as exc:
+        raise HistoryError("Cannot safely snapshot Git metadata.") from exc
+
+
 def inspect_history(
     repository: Path, revision: str = "HEAD", limit: int = 100, offset: int = 0,
 ) -> History:
@@ -92,28 +221,28 @@ def inspect_history(
     root = repository.resolve()
     if not root.is_dir():
         raise HistoryError("Repository directory is unavailable.")
-    version_output = _git(root, "--version").decode("ascii", errors="replace")
-    match = re.match(r"git version (\d+)\.(\d+)", version_output)
-    if match is None or tuple(map(int, match.groups())) < (2, 36):
-        raise HistoryError("Git 2.36 or newer is required for safe fsmonitor handling.")
-    if _git(root, "rev-parse", "--is-bare-repository") != b"false\n":
-        raise HistoryError("A non-bare repository root is required.")
-    if _git(root, "rev-parse", "--show-prefix") != b"\n":
-        raise HistoryError("Select the repository root.")
-    raw_head = _git(root, "rev-parse", "--verify", "--end-of-options", f"{revision}^{{commit}}")
-    head = raw_head.decode("ascii").strip()
-    if not re.fullmatch(r"[a-f0-9]{40}", head):
-        raise HistoryError("Only SHA-1 repositories are currently supported.")
-    raw = _git(root, "rev-list", "--timestamp", "--parents", f"--max-count={limit + 1}",
-               f"--skip={offset}", head)
-    commits: list[Commit] = []
-    for line in raw.decode("ascii").splitlines():
-        fields = line.split()
-        if (len(fields) < 2 or not re.fullmatch(r"[0-9]{1,20}", fields[0])
-                or any(not re.fullmatch(r"[a-f0-9]{40}", oid) for oid in fields[1:])):
-            raise HistoryError("Invalid Git commit metadata.")
-        commits.append(Commit(fields[1], tuple(fields[2:]), int(fields[0])))
-    shallow = _git(root, "rev-parse", "--is-shallow-repository") == b"true\n"
-    truncated = len(commits) > limit
-    next_offset = offset + limit if truncated and offset + limit <= 100_000 else None
-    return History(head, tuple(commits[:limit]), truncated, shallow, offset, next_offset)
+    with _isolated_metadata(root) as (shadow, objects):
+        version_output = _git(shadow, "--version").decode("ascii", errors="replace")
+        match = re.match(r"git version (\d+)\.(\d+)", version_output)
+        if match is None or tuple(map(int, match.groups())) < (2, 36):
+            raise HistoryError("Git 2.36 or newer is required for safe fsmonitor handling.")
+        raw_head = _git(
+            shadow, "rev-parse", "--verify", "--end-of-options",
+            f"{revision}^{{commit}}", object_dir=objects,
+        )
+        head = raw_head.decode("ascii").strip()
+        if not re.fullmatch(r"[a-f0-9]{40}", head):
+            raise HistoryError("Only SHA-1 repositories are currently supported.")
+        raw = _git(shadow, "rev-list", "--timestamp", "--parents", f"--max-count={limit + 1}",
+                   f"--skip={offset}", head, object_dir=objects)
+        commits: list[Commit] = []
+        for line in raw.decode("ascii").splitlines():
+            fields = line.split()
+            if (len(fields) < 2 or not re.fullmatch(r"[0-9]{1,20}", fields[0])
+                    or any(not re.fullmatch(r"[a-f0-9]{40}", oid) for oid in fields[1:])):
+                raise HistoryError("Invalid Git commit metadata.")
+            commits.append(Commit(fields[1], tuple(fields[2:]), int(fields[0])))
+        shallow = _git(shadow, "rev-parse", "--is-shallow-repository") == b"true\n"
+        truncated = len(commits) > limit
+        next_offset = offset + limit if truncated and offset + limit <= 100_000 else None
+        return History(head, tuple(commits[:limit]), truncated, shallow, offset, next_offset)
