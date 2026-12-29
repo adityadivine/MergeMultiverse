@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from mergemultiverse.github import (
     GitHubError,
     public_verified_blob,
+    public_verified_commit,
     public_verified_signed_commit,
     public_verified_tree,
     verify_raw_commit,
@@ -68,6 +69,18 @@ class VerifiedAcquisition:
                 verify_raw_commit(oid, cached)
                 return AcquiredObject(oid, "commit", cached, True)
         data = public_verified_signed_commit(self.owner, self.repository, oid)
+        if self.cache is not None:
+            self.cache.put("commit", oid, data)
+        return AcquiredObject(oid, "commit", data, False)
+
+    def commit(self, oid: str) -> AcquiredObject:
+        """Retrieve a verified commit; cache hits establish identity, not provenance."""
+        if self.cache is not None:
+            cached = self.cache.get("commit", oid)
+            if cached is not None:
+                verify_raw_commit(oid, cached)
+                return AcquiredObject(oid, "commit", cached, True)
+        data = public_verified_commit(self.owner, self.repository, oid)
         if self.cache is not None:
             self.cache.put("commit", oid, data)
         return AcquiredObject(oid, "commit", data, False)
