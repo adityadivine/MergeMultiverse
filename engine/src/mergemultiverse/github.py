@@ -46,8 +46,11 @@ try:
     elif request_data.get("operation") == "resolve":
         url += "/commits/" + urllib.parse.quote(request_data["ref"], safe="")
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
-    request = urllib.request.Request(url, headers={"User-Agent": "MergeMultiverse/0.1",
-        "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"})
+    headers = {"User-Agent": "MergeMultiverse/0.1",
+        "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
+    if request_data.get("token") is not None:
+        headers["Authorization"] = "Bearer " + request_data["token"]
+    request = urllib.request.Request(url, headers=headers)
     try:
         with opener.open(request, timeout=10) as response:
             data = response.read(2 * 1024 * 1024 + 1)
@@ -109,7 +112,8 @@ def _decode_response(owner: str, name: str, response: bytes) -> PublicRepository
         branch = payload.get("default_branch")
         archived = payload.get("archived")
         full_name = payload.get("full_name")
-        if (type(identity) is not int or identity < 1 or not isinstance(branch, str)
+        if (type(identity) is not int or not 1 <= identity <= 2**63 - 1
+                or not isinstance(branch, str)
                 or not 1 <= len(branch) <= 255 or any(ord(c) < 32 for c in branch)
                 or type(archived) is not bool or not isinstance(full_name, str)
                 or full_name.casefold() != f"{owner}/{name}".casefold()):
@@ -120,13 +124,27 @@ def _decode_response(owner: str, name: str, response: bytes) -> PublicRepository
                             f"https://github.com/{owner}/{name}", datetime.now(UTC).isoformat())
 
 
-def _fetch(request: dict[str, str | int]) -> bytes:
+def _validate_token(token: str | None) -> None:
+    if token is not None and not re.fullmatch(r"[A-Za-z0-9_.-]{20,1024}", token):
+        raise GitHubError("GitHub token format is invalid.")
+
+
+def _assert_no_token(token: str | None, *values: str) -> None:
+    if token is not None and any(token in value for value in values):
+        raise GitHubError("GitHub returned potentially sensitive metadata.")
+
+
+def _fetch(request: dict[str, str | int], token: str | None = None) -> bytes:
+    _validate_token(token)
     allowed = ("PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "LANG", "LC_ALL")
     environment = {key: os.environ[key] for key in allowed if key in os.environ}
+    payload = dict(request)
+    if token is not None:
+        payload["token"] = token
     try:
         result = subprocess.run(
             [sys.executable, "-I", "-S", "-c", _FETCH],
-            input=json.dumps(request).encode(),
+            input=json.dumps(payload).encode(),
             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=environment,
             timeout=15, check=False,
         )
@@ -137,10 +155,13 @@ def _fetch(request: dict[str, str | int]) -> bytes:
     return result.stdout
 
 
-def public_repository(owner: str, name: str) -> PublicRepository:
-    """Fetch a bounded, public repository description from the fixed GitHub API host."""
+def public_repository(owner: str, name: str, token: str | None = None) -> PublicRepository:
+    """Fetch a bounded repository description from the fixed GitHub API host."""
     _validate_names(owner, name)
-    return _decode_response(owner, name, _fetch({"owner": owner, "name": name}))
+    result = _decode_response(owner, name, _fetch({"owner": owner, "name": name}, token))
+    _assert_no_token(token, result.owner, result.name, result.default_branch, result.source_url,
+                     str(result.github_id), result.retrieved_at)
+    return result
 
 
 @dataclass(frozen=True)
@@ -213,6 +234,7 @@ def _decode_history(
 
 def public_history(
     owner: str, name: str, sha: str, page: int = 1, limit: int = 30,
+    token: str | None = None,
 ) -> PublicHistoryPage:
     """Fetch one bounded page anchored to an exact public GitHub commit."""
     _validate_names(owner, name)
@@ -223,8 +245,13 @@ def public_history(
     if type(limit) is not int or not 1 <= limit <= 30:
         raise GitHubError("Page size must be between 1 and 30.")
     response = _fetch({"operation": "history", "owner": owner, "name": name,
-                       "sha": sha, "page": page, "limit": limit})
-    return _decode_history(owner, name, sha, page, limit, response)
+                       "sha": sha, "page": page, "limit": limit}, token)
+    result = _decode_history(owner, name, sha, page, limit, response)
+    values = [result.pinned_commit, result.coverage, result.source_url, result.retrieved_at]
+    for item in result.commits:
+        values.extend((item.oid, item.committed_at, *item.parents))
+    _assert_no_token(token, *values)
+    return result
 
 
 @dataclass(frozen=True)
@@ -236,15 +263,17 @@ class PublicDefaultCommit:
     source_url: str
 
 
-def public_default_commit(owner: str, name: str) -> PublicDefaultCommit:
+def public_default_commit(
+    owner: str, name: str, token: str | None = None,
+) -> PublicDefaultCommit:
     """Resolve the observed public default branch to a commit without fallback."""
-    metadata = public_repository(owner, name)
+    metadata = public_repository(owner, name, token)
     branch = metadata.default_branch
     if (not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9._/-]{0,254}", branch)
             or ".." in branch or any(part in {"", ".", ".."} for part in branch.split("/"))
             or branch.endswith((".", ".lock"))):
         raise GitHubError("Default branch name is not supported.")
-    response = _fetch({"operation": "resolve", "owner": owner, "name": name, "ref": branch})
+    response = _fetch({"operation": "resolve", "owner": owner, "name": name, "ref": branch}, token)
     try:
         data, _ = _decode_envelope(response)
         payload = json.loads(data)
@@ -254,5 +283,8 @@ def public_default_commit(owner: str, name: str) -> PublicDefaultCommit:
     except (ValueError, TypeError, RecursionError) as exc:
         raise GitHubError("GitHub returned an invalid default-branch commit.") from exc
     url = f"https://api.github.com/repos/{owner}/{name}/commits/{quote(branch, safe='')}"
-    return PublicDefaultCommit(branch, commit, metadata.retrieved_at,
-                               datetime.now(UTC).isoformat(), url)
+    result = PublicDefaultCommit(branch, commit, metadata.retrieved_at,
+                                 datetime.now(UTC).isoformat(), url)
+    _assert_no_token(token, result.branch, result.commit, result.source_url,
+                     result.metadata_retrieved_at, result.retrieved_at)
+    return result

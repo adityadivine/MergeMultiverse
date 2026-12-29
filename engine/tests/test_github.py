@@ -285,3 +285,129 @@ def test_fetch_program_encodes_default_branch_as_one_segment(
     monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(request)))
     exec(github._FETCH, {})  # Fixed first-party fetch program; the opener is a fixture.
     assert base64.b64decode(json.loads(capsys.readouterr().out)["body"]) == b"{}"
+
+
+def test_authentication_is_explicit_and_token_is_not_exported(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    token = "test_token_" + "a" * 30
+    metadata = {"id": 42, "full_name": "owner/repo", "default_branch": "main",
+                "archived": False}
+    calls: list[dict] = []
+
+    def fake_run(args: list, **kwargs: object) -> subprocess.CompletedProcess:
+        calls.append({"args": args, **kwargs})
+        return subprocess.CompletedProcess(args, 0, envelope(metadata))
+
+    monkeypatch.setenv("MERGEMULTIVERSE_GITHUB_TOKEN", token)
+    monkeypatch.setattr(github.subprocess, "run", fake_run)
+    runner = CliRunner()
+    anonymous = runner.invoke(app, ["github-repository", "owner", "repo"])
+    assert anonymous.exit_code == 0
+    assert "token" not in json.loads(calls[-1]["input"])
+    authenticated = runner.invoke(app, ["github-repository", "owner", "repo", "--authenticated"])
+    assert authenticated.exit_code == 0, authenticated.output
+    assert token not in authenticated.output and token not in str(calls[-1]["args"])
+    assert json.loads(calls[-1]["input"])["token"] == token
+    assert "MERGEMULTIVERSE_GITHUB_TOKEN" not in calls[-1]["env"]
+
+
+def test_token_in_remote_metadata_is_rejected_without_disclosure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    token = "test_token_" + "b" * 30
+    metadata = {"id": 42, "full_name": "owner/repo", "default_branch": token,
+                "archived": False}
+
+    def fake_run(args: list, **kwargs: object) -> subprocess.CompletedProcess:
+        return subprocess.CompletedProcess(args, 0, envelope(metadata))
+
+    monkeypatch.setenv("MERGEMULTIVERSE_GITHUB_TOKEN", token)
+    monkeypatch.setattr(github.subprocess, "run", fake_run)
+    result = CliRunner().invoke(app, ["github-repository", "owner", "repo", "--authenticated"])
+    assert result.exit_code == 1
+    assert "sensitive" in result.output and token not in result.output
+
+
+def test_invalid_token_never_starts_fetch(monkeypatch: pytest.MonkeyPatch) -> None:
+    def unexpected(*args: object, **kwargs: object) -> None:
+        raise AssertionError("network must not be started")
+
+    monkeypatch.setattr(github.subprocess, "run", unexpected)
+    with pytest.raises(github.GitHubError, match="token format"):
+        github.public_repository("owner", "repo", "bad\r\nvalue")
+
+
+def test_fetch_program_sends_token_only_to_fixed_host(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    token = "test_token_" + "c" * 30
+
+    class Response:
+        headers: dict[str, str] = {}
+
+        def __enter__(self) -> "Response":
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            pass
+
+        def read(self, maximum: int) -> bytes:
+            return b"{}"
+
+    class Opener:
+        def open(self, request: urllib.request.Request, timeout: int) -> Response:
+            assert request.full_url == "https://api.github.com/repos/owner/repo"
+            assert request.get_header("Authorization") == "Bearer " + token
+            return Response()
+
+    def build(proxy: urllib.request.ProxyHandler, redirect: object) -> Opener:
+        assert proxy.proxies == {}
+        assert isinstance(redirect, urllib.request.HTTPRedirectHandler)
+        assert redirect.redirect_request(None, None, 302, "Found", {}, "https://invalid") is None
+        return Opener()
+
+    monkeypatch.setattr(urllib.request, "build_opener", build)
+    request = {"owner": "owner", "name": "repo", "token": token}
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(request)))
+    exec(github._FETCH, {})  # Fixed first-party fetch program; the opener is a fixture.
+    assert token not in capsys.readouterr().out
+
+
+def test_authenticated_history_does_not_disclose_token(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    token = "test_token_" + "d" * 30
+    sha = "a" * 40
+    payload = [{"sha": sha, "parents": [],
+                "commit": {"committer": {"date": "2026-01-01T00:00:00Z"}}}]
+    requests: list[dict] = []
+
+    def fake_run(args: list, **kwargs: object) -> subprocess.CompletedProcess:
+        requests.append(json.loads(kwargs["input"]))
+        return subprocess.CompletedProcess(args, 0, envelope(payload))
+
+    monkeypatch.setenv("MERGEMULTIVERSE_GITHUB_TOKEN", token)
+    monkeypatch.setattr(github.subprocess, "run", fake_run)
+    result = CliRunner().invoke(
+        app, ["github-history", "owner", "repo", sha, "--authenticated"]
+    )
+    assert result.exit_code == 0, result.output
+    assert requests[0]["token"] == token
+    assert token not in result.output
+
+
+def test_token_matching_exported_history_is_rejected(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    token = "a" * 40
+    payload = [{"sha": token, "parents": [],
+                "commit": {"committer": {"date": "2026-01-01T00:00:00Z"}}}]
+
+    def fake_run(args: list, **kwargs: object) -> subprocess.CompletedProcess:
+        return subprocess.CompletedProcess(args, 0, envelope(payload))
+
+    monkeypatch.setattr(github.subprocess, "run", fake_run)
+    with pytest.raises(github.GitHubError, match="sensitive") as error:
+        github.public_history("owner", "repo", token, token=token)
+    assert token not in str(error.value)

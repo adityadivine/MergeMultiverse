@@ -1,5 +1,6 @@
 """Local engine command line."""
 import json
+import os
 from dataclasses import asdict
 from pathlib import Path
 
@@ -57,13 +58,24 @@ def show_changes(
     typer.echo(json.dumps(asdict(result)))
 
 
+def _github_token(authenticated: bool) -> str | None:
+    if not authenticated:
+        return None
+    from mergemultiverse.github import GitHubError
+
+    token = os.environ.get("MERGEMULTIVERSE_GITHUB_TOKEN")
+    if not token:
+        raise GitHubError("GitHub token environment variable is unavailable.")
+    return token
+
+
 @app.command("github-repository")
-def github_repository(owner: str, name: str) -> None:
-    """Fetch limited public GitHub repository metadata."""
+def github_repository(owner: str, name: str, authenticated: bool = False) -> None:
+    """Fetch limited GitHub metadata, optionally using a local token."""
     from mergemultiverse.github import GitHubError, public_repository
 
     try:
-        result = public_repository(owner, name)
+        result = public_repository(owner, name, _github_token(authenticated))
     except GitHubError as exc:
         typer.echo(f"GitHub metadata unavailable: {exc}", err=True)
         raise typer.Exit(1) from exc
@@ -71,12 +83,15 @@ def github_repository(owner: str, name: str) -> None:
 
 
 @app.command("github-history")
-def github_history(owner: str, name: str, sha: str, page: int = 1, limit: int = 30) -> None:
-    """Fetch one bounded public GitHub history page pinned to a commit ID."""
+def github_history(
+    owner: str, name: str, sha: str, page: int = 1, limit: int = 30,
+    authenticated: bool = False,
+) -> None:
+    """Fetch one bounded GitHub history page pinned to a commit ID."""
     from mergemultiverse.github import GitHubError, public_history
 
     try:
-        result = public_history(owner, name, sha, page, limit)
+        result = public_history(owner, name, sha, page, limit, _github_token(authenticated))
     except GitHubError as exc:
         typer.echo(f"GitHub history unavailable: {exc}", err=True)
         raise typer.Exit(1) from exc
@@ -84,12 +99,12 @@ def github_history(owner: str, name: str, sha: str, page: int = 1, limit: int = 
 
 
 @app.command("github-default")
-def github_default(owner: str, name: str) -> None:
-    """Resolve a public GitHub repository's observed default branch to a commit."""
+def github_default(owner: str, name: str, authenticated: bool = False) -> None:
+    """Resolve an observed GitHub default branch to a commit."""
     from mergemultiverse.github import GitHubError, public_default_commit
 
     try:
-        result = public_default_commit(owner, name)
+        result = public_default_commit(owner, name, _github_token(authenticated))
     except GitHubError as exc:
         typer.echo(f"GitHub default branch unavailable: {exc}", err=True)
         raise typer.Exit(1) from exc
