@@ -87,6 +87,11 @@ def test_conflict_is_not_reported_as_constructed(tmp_path: Path) -> None:
     assert result.failed_operation == 1
     assert result.tree is None and result.commit is None
     assert result.reference_quality == "UNAVAILABLE_REFERENCE"
+    assert {entry.path for entry in result.conflicts} == {"base.txt"}
+    assert {entry.stage for entry in result.conflicts} == {1, 2, 3}
+    assert all(entry.mode == "100644" for entry in result.conflicts)
+    assert all(len(entry.oid) == 40 for entry in result.conflicts)
+
 
 
 def test_invalid_plans_are_explicit(tmp_path: Path) -> None:
@@ -154,3 +159,12 @@ def test_root_change_replays_onto_empty_commit(tmp_path: Path) -> None:
     assert result.reference_quality == "EXACT_TREE_MATCH"
     invalid = UniversePlan(REPOSITORY_ID, base, (root,), mainlines=((root, 1),))
     assert construct_universe(tmp_path, invalid).status == "unsupported"
+
+
+def test_conflict_index_parser_rejects_malformed_entries() -> None:
+    from mergemultiverse.universe import _conflict_entries
+
+    for raw in (b"missing terminator", b"bad\0", b"100644 " + b"a" * 40 + b" 4\tfile\0",
+                b"100644 " + b"a" * 40 + b" 1\t../file\0"):
+        with pytest.raises(HistoryError):
+            _conflict_entries(raw)
