@@ -38,3 +38,8 @@ An optional pack export includes the constructed commit and everything reachable
 including base ancestry and potentially sensitive source content. It is not a sanitized
 artifact. The export should exclude unrelated refs; a Git round-trip regression tests that
 boundary, but it does not establish protection against all disclosure or filesystem races.
+
+Change descriptions expose repository-relative paths and Git object identifiers;
+these may reveal private information even though local filesystem paths and Git
+configuration are not exported. A patch digest identifies the observed bytes,
+not authorship, repository membership or trusted provenance.

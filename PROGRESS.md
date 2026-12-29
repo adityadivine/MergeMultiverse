@@ -285,3 +285,16 @@ Snapshot manifest `fd63b47cd4b239362aa373c1ee77de8fe5af4e89feda15b25e3771197f65e
 runner `cf9e106c10c93bf73cb4bf3ac47ae87b8efb4e8562aa99b1ab5df74ea391610c`.
 Hosted CI for plan import remains pending. M03 still lacks a broader change
 provenance model and complete hostile-repository verification.
+
+Head 0b047fc passed Foundation 52466494013 and Planning 52466494042.
+Added bounded local commit-diff descriptions with explicit merge parent,
+original parents, base/target, patch digest, affected paths, stable change ID,
+Git version, provenance and limitations; `change-describe` exposes this preview.
+Synthetic Git tests cover root commits, both merge parents, actual patch hashes,
+truncation, stable identities, CLI output and preservation of dirty worktrees.
+Offline Ruff, mypy and pytest passed (116 passed, 1 skipped), using the previously
+recorded image and limits. Manifest
+`355835dcbdd58cbfa1b723f8a729b6086253598b222f0f5134bb2c037aac7b52`,
+runner `8bc7ac6cb04caf47fa9a119b2940f808d6553df601e9b7d48906da57e0e7894a`.
+Hosted CI pending. Other change types, cross-runtime change contracts and broad
+hostile-repository security verification remain open.

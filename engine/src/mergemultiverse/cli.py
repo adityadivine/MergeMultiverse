@@ -61,6 +61,27 @@ def show_changes(
     typer.echo(json.dumps(asdict(result)))
 
 
+@app.command("change-describe")
+def change_describe(
+    repository: Path, repository_id: str, commit: str,
+    mainline: Annotated[int | None, typer.Option("--mainline")] = None,
+    limit: int = 1000,
+) -> None:
+    """Describe a pinned commit diff and its provenance."""
+    from mergemultiverse.change import describe_change
+    from mergemultiverse.history import HistoryError
+
+    try:
+        result = describe_change(repository, repository_id, commit, mainline=mainline, limit=limit)
+    except HistoryError as exc:
+        typer.echo(f"Change unavailable: {exc}", err=True)
+        raise typer.Exit(1) from exc
+    except (OSError, UnicodeError, ValueError) as exc:
+        typer.echo(f"Change unavailable: {type(exc).__name__}", err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(json.dumps(asdict(result)))
+
+
 def _github_token(authenticated: bool) -> str | None:
     if not authenticated:
         return None

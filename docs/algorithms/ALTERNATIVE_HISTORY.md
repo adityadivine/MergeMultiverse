@@ -7,6 +7,17 @@ A plan identifies a base and ordered explicit operations. Cherry-pick, patch app
 
 A canonical plan contains a caller-supplied repository UUID, pinned base, ordered commit IDs, optional selected reference, version and the explicit `git-apply-cached-3way-v1` policy. The plan ID is SHA-256 of its compact, sorted-key ASCII JSON encoding. For supported commits, Git generates a binary full-index diff and applies it to a private index with three-way fallback. Synthetic commits use fixed author/committer identities and timestamps; the original worktree and Git metadata are not written. This policy is not semantically identical to cherry-pick, a rebase, or merge reconstruction. Merge commits require an explicit one-based parent. Git takes the difference from that parent to the merge tree, and the selected parent number contributes to the plan ID. A root change uses its diff against the empty tree.
 
+`change-describe` reads a pinned root, single-parent or explicitly selected
+merge-parent diff from the isolated metadata snapshot. It returns parent IDs,
+selected base and target, SHA-256 of the binary Git diff, bounded affected
+paths and truncation, Git version and provenance. The change ID hashes a compact
+sorted JSON object containing version `1`, repository UUID, commit, parents,
+base, mainline, operation kind and patch digest. Path-list limits do not alter
+the change ID. The caller-supplied UUID is not authenticated; paths can reveal
+private names, renames are not detected, and patch generation can vary across
+Git versions. This is a commit-diff description, not a complete model for PRs,
+series, patches or branch transplantation.
+
 The engine represents each ordered item as an `ApplyCommitDiff` operation.
 This limited type does not represent cherry-picks, reverts, patches or merge
 reconstruction. Mainlines can be selected by commit or by one-based operation
