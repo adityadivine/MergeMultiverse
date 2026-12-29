@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import hashlib
 import json
 import os
 import re
@@ -41,7 +42,9 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 try:
     request_data = json.load(sys.stdin)
     url = "https://api.github.com/repos/" + request_data["owner"] + "/" + request_data["name"]
-    if request_data.get("operation") == "tree":
+    if request_data.get("operation") == "blob":
+        url += "/git/blobs/" + request_data["sha"]
+    elif request_data.get("operation") == "tree":
         url += "/git/trees/" + request_data["sha"]
     elif request_data.get("operation") == "commit":
         url += "/git/commits/" + request_data["sha"]
@@ -484,3 +487,36 @@ def public_tree(
     for item in result:
         _assert_no_token(token, item.path, item.mode, item.kind, item.oid)
     return RemoteTree(sha, tuple(result), truncated, url, retrieved)
+
+
+def public_verified_blob(owner: str, name: str, sha: str) -> bytes:
+    """Acquire one anonymous Git blob and verify its canonical object identity.
+
+    The returned bytes are untrusted data, never executed or written to a path.
+    Authenticated blob acquisition is intentionally unsupported.
+    """
+    _validate_names(owner, name)
+    if not re.fullmatch(r"[a-f0-9]{40}", sha):
+        raise GitHubError("Select a full lowercase SHA-1 blob ID.")
+    data, _ = _decode_envelope(
+        _fetch({"operation": "blob", "owner": owner, "name": name, "sha": sha})
+    )
+    try:
+        payload = json.loads(data)
+        if (not isinstance(payload, dict) or payload.get("sha") != sha
+                or payload.get("encoding") != "base64"):
+            raise ValueError("Invalid blob identity")
+        size = payload.get("size")
+        encoded = payload.get("content")
+        if (type(size) is not int or not 0 <= size <= 1024 * 1024
+                or not isinstance(encoded, str)):
+            raise ValueError("Invalid blob size")
+        blob = base64.b64decode(encoded.replace("\n", ""), validate=True)
+        if len(blob) != size:
+            raise ValueError("Blob size mismatch")
+        header = f"blob {size}\0".encode("ascii")
+        if hashlib.sha1(header + blob, usedforsecurity=False).hexdigest() != sha:
+            raise ValueError("Blob hash mismatch")
+        return blob
+    except (ValueError, TypeError, binascii.Error, RecursionError) as exc:
+        raise GitHubError("GitHub returned invalid or oversized blob data.") from exc
