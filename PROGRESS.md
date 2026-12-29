@@ -158,3 +158,22 @@ confirm exact-head checks and reconcile the full repository acquisition
 requirements with the limited remote implementation. Do not interpret the
 short milestone gate as permission to silently waive broader requirements.
 M02 remains draft pending that determination.
+
+
+## M02 scope reconciliation
+
+Reviewed PLAN.md, docs/architecture/ARCHITECTURE.md, DATA_FLOW.md,
+docs/contracts/CONTRACTS.md and docs/security/THREAT_MODEL.md.
+The explicit M02 gate requires real Git, unchanged sources and explicit
+history limitations. The architecture and contracts require pinned object
+identities and bounded history; remote provenance is optional. They do not
+make full remote cloning an explicit M02 gate. Accordingly, the limited
+remote acquisition implementation is acceptable for the documented M02
+gate, with general Git transport retained as a future capability rather
+than claimed implemented. Remote-only repositories without sufficient
+verified objects remain unavailable for local replay.
+
+README reconciliation was committed in 0a7ddbc. This decision does not waive
+later end-to-end release requirements, adversarial isolation gates or
+unsupported-platform limitations. M02 is eligible for final exact-head
+CI and PR review; no merge or completed verification is claimed here.
