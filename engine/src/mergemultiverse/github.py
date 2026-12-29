@@ -520,3 +520,24 @@ def public_verified_blob(owner: str, name: str, sha: str) -> bytes:
         return blob
     except (ValueError, TypeError, binascii.Error, RecursionError) as exc:
         raise GitHubError("GitHub returned invalid or oversized blob data.") from exc
+
+
+def public_verified_tree(owner: str, name: str, sha: str) -> RemoteTree:
+    """Verify a complete anonymous tree against its canonical Git object ID."""
+    tree = public_tree(owner, name, sha)
+    if tree.truncated:
+        raise GitHubError("Cannot verify a truncated Git tree.")
+    try:
+        entries = sorted(tree.entries, key=lambda item: item.path.encode("utf-8")
+                         + (b"/" if item.kind == "tree" else b""))
+        raw = b"".join(
+            item.mode.lstrip("0").encode("ascii") + b" " + item.path.encode("utf-8")
+            + b"\0" + bytes.fromhex(item.oid)
+            for item in entries
+        )
+    except (ValueError, UnicodeError) as exc:
+        raise GitHubError("Cannot reconstruct canonical Git tree bytes.") from exc
+    header = f"tree {len(raw)}\0".encode("ascii")
+    if hashlib.sha1(header + raw, usedforsecurity=False).hexdigest() != sha:
+        raise GitHubError("Git tree object hash mismatch.")
+    return tree
