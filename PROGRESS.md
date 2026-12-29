@@ -188,3 +188,27 @@ Isolated offline Ruff, mypy and 51 pytest tests passed on manifest `bd82c1ea6b41
 
 
 M03 draft PR #4 passed Foundation 52427321669 and Planning 52427321633 on 18dc45d. The next increment adds explicit one-based merge parent selection. Isolated Ruff, mypy and 51 tests passed, including tree equality from each of two selected parents and rejection of a missing or out-of-range parent. Manifest `a6948b3c71f61200ff7a94b24f533af445122cea279ff8217f04da0f5c5cc820`, runner `9b3df4acb7215aa0b2b727761b6b9dfbfe49b643e2b3e028d874a6aa58599cfc`. Durable output and the unfinished M02 dependency remain open.
+
+
+## M03 synchronized implementation audit
+
+PR #4 now targets main. Merge af91c15 reconciles the M02 squash commit
+b22bdd1 with the existing M03 head 110b343 without rewriting either history.
+Source inspection confirms canonical SHA-256 plan identities, ordered
+single-parent replay, explicit merge mainlines, deterministic synthetic
+commits, private index construction, basic conflict classification and
+reference tree comparison. Existing tests exercise independent orderings,
+source worktree preservation, deterministic replay, conflicts and both
+merge parent selections. These are source observations, not fresh test results.
+
+Outstanding: root replay; typed operation and failure models; durable
+object storage; structured conflict evidence; strict mainline input types
+and repeated-merge semantics; aggregate replay storage and deadline limits;
+cancellation; richer structural comparisons; portable contract vectors.
+The current 120-second deadline is checked between operations, not a hard
+whole-construction deadline. A failed Git apply without unmerged index
+entries is not necessarily an infrastructure failure. Reference equality
+establishes tree identity only. Existing source-preservation coverage does
+not establish full adversarial isolation.
+
+Next gate: exact-head CI on the synchronized branch, then change modelling.
