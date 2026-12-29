@@ -646,3 +646,21 @@ def test_live_public_snapshot_integrity() -> None:
     snapshot = github.acquire_verified_snapshot("octocat", "Hello-World", commit.tree)
     assert snapshot.root_tree == commit.tree
     assert snapshot.trees and snapshot.blobs
+
+
+def test_raw_commit_identity_verification():
+    import hashlib
+
+    from mergemultiverse.github import GitHubError, verify_raw_commit
+
+    raw = b"tree " + b"a" * 40 + b"\n\nmessage\n"
+    oid = hashlib.sha1(
+        f"commit {len(raw)}\0".encode("ascii") + raw, usedforsecurity=False
+    ).hexdigest()
+    assert verify_raw_commit(oid, raw) == raw
+    with pytest.raises(GitHubError, match="hash mismatch"):
+        verify_raw_commit(oid, raw + b"x")
+    with pytest.raises(GitHubError, match="size limit"):
+        verify_raw_commit(oid, b"x" * (1024 * 1024 + 1))
+    with pytest.raises(GitHubError, match="SHA-1"):
+        verify_raw_commit("invalid", raw)
