@@ -1,5 +1,5 @@
+// @vitest-environment node
 import {describe, expect, it} from 'vitest';
-import {createHash} from 'node:crypto';
 import Ajv2020 from 'ajv/dist/2020';
 import schema from '../../../packages/contracts/schemas/capabilities-v1.json';
 import example from '../../../packages/contracts/examples/capabilities-v1.json';
@@ -26,7 +26,7 @@ describe('universe plan contract', () => {
     expect(validate({...planExample, operations:[{...planExample.operations[0], mainline:0}]})).toBe(false);
     expect(validate({...planExample, operations:Array(31).fill(planExample.operations[0])})).toBe(false);
   });
-  it('matches the shared canonical bytes and digest', () => {
+  it('matches the shared canonical bytes and digest', async () => {
     const ordered = {
       base:planExample.base,
       operations:planExample.operations.map(({commit, kind, mainline}) => (
@@ -39,6 +39,8 @@ describe('universe plan contract', () => {
     };
     const canonical = JSON.stringify(ordered);
     expect(canonical).toBe(planVector.canonical);
-    expect(createHash('sha256').update(canonical, 'ascii').digest('hex')).toBe(planVector.sha256);
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(canonical));
+    const hex = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+    expect(hex).toBe(planVector.sha256);
   });
 });

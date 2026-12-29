@@ -243,3 +243,15 @@ Added a commit-diff universe plan schema, shared example and canonical SHA-256
 vector, with independent Python and TypeScript contract checks. Schema-only
 validation cannot enforce Git semantics or all engine invariants. This batch
 has not yet been verified in CI; M03 remains incomplete.
+
+On c6217ba, Foundation 52465410163 engine passed; web typecheck failed
+because the vector test imported `node:crypto` without Node type declarations.
+The test now uses Web Crypto in the Node test environment; CI remains pending.
+Offline isolated engine snapshot manifest `da0caea76a2948dfbe8fc8dba250e5bd94483dbc3f928e2a923aa86b562f73e5`,
+runner `194f456d16844836eeb3bec6dff7606ed2d6967df91e2e12b3a8b7204fbbac20`:
+source-free preflight passed; Python 3.13 Bookworm image digest
+`sha256:13fd93ea124518ab0c504b2eabd13e11d22706a958c82c0091b0399f22c2f82f`,
+network none, nonroot, read-only root and input, all capabilities dropped,
+no-new-privileges, seccomp, 1 GiB memory, two CPUs and 128 processes.
+Offline hash-pinned dependencies, Ruff, mypy and pytest passed (113 passed,
+1 skipped). This does not verify the web test or adversarial container isolation.
