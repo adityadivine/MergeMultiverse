@@ -119,3 +119,12 @@ def test_merge_changes_are_rejected_without_guessing_a_mainline(tmp_path: Path) 
     assert result.status == "unsupported"
     assert result.reference_quality == "PARTIAL_REFERENCE"
     assert result.tree is None and result.commit is None
+
+    first = git(tmp_path, "rev-parse", "HEAD^1")
+    second = git(tmp_path, "rev-parse", "HEAD^2")
+    expected = git(tmp_path, "rev-parse", "HEAD^{tree}")
+    for number, parent in ((1, first), (2, second)):
+        selected = UniversePlan(REPOSITORY_ID, parent, (merge,), merge, ((merge, number),))
+        assert construct_universe(tmp_path, selected).tree == expected
+    invalid = UniversePlan(REPOSITORY_ID, first, (merge,), merge, ((merge, 3),))
+    assert construct_universe(tmp_path, invalid).status == "unsupported"

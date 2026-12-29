@@ -118,13 +118,20 @@ def universe_build(
     repository: Path, repository_id: str, base: str,
     change: Annotated[list[str] | None, typer.Option("--change")] = None,
     reference: str | None = None,
+    mainline: Annotated[list[str] | None, typer.Option("--mainline")] = None,
 ) -> None:
-    """Build a temporary universe by applying ordered single-parent commit diffs."""
+    """Build a temporary universe by applying ordered commit diffs."""
     from mergemultiverse.history import HistoryError
     from mergemultiverse.universe import UniversePlan, construct_universe
 
     try:
-        plan = UniversePlan(repository_id, base, tuple(change or ()), reference)
+        selections = []
+        for selection in mainline or ():
+            oid, _, number = selection.partition(":")
+            if number not in {str(index) for index in range(1, 1001)}:
+                raise HistoryError("Use --mainline COMMIT:PARENT_NUMBER.")
+            selections.append((oid, int(number)))
+        plan = UniversePlan(repository_id, base, tuple(change or ()), reference, tuple(selections))
         result = construct_universe(repository, plan)
     except HistoryError as exc:
         typer.echo(f"Universe unavailable: {exc}", err=True)

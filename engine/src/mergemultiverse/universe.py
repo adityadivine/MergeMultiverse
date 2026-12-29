@@ -18,6 +18,7 @@ class UniversePlan:
     base: str
     changes: tuple[str, ...]
     reference: str | None = None
+    mainlines: tuple[tuple[str, int], ...] = ()
     version: str = field(default="1", init=False)
     policy: str = field(default="git-apply-cached-3way-v1", init=False)
 
@@ -37,10 +38,18 @@ class UniversePlan:
                for oid in identifiers):
             raise HistoryError("Base and changes must be full lowercase SHA-1 IDs.")
 
+        selected: set[str] = set()
+        for commit, parent in self.mainlines:
+            if commit not in self.changes or commit in selected or not 1 <= parent <= 1000:
+                raise HistoryError("Select one valid mainline per merge change.")
+            selected.add(commit)
+
     def canonical_bytes(self) -> bytes:
+        mainlines = dict(self.mainlines)
         data = {"version": self.version, "repository_id": self.repository_id, "base": self.base,
                 "reference": self.reference,
-                "operations": [{"kind": "apply_commit_diff", "commit": oid}
+                "operations": [{"kind": "apply_commit_diff", "commit": oid,
+                                **({"mainline": mainlines[oid]} if oid in mainlines else {})}
                                for oid in self.changes],
                 "policy": self.policy}
         return json.dumps(data, sort_keys=True, separators=(",", ":"),
@@ -76,7 +85,8 @@ def construct_universe(repository: Path, plan: UniversePlan) -> UniverseResult:
     """Apply single-parent commit diffs to a private index without a checkout.
 
     This preview is not a Git cherry-pick or a merge reconstruction. It does not
-    execute repository code. Merge commits and shallow repositories fail closed.
+    execute repository code. Merge commits require an explicit parent.
+    Shallow repositories fail closed.
     """
     root = repository.resolve()
     if not root.is_dir():
@@ -107,6 +117,7 @@ def construct_universe(repository: Path, plan: UniversePlan) -> UniverseResult:
                               else "UNAVAILABLE_REFERENCE")
         _git(shadow, "read-tree", base, object_dir=objects)
         current = base
+        mainlines = dict(plan.mainlines)
         for index, change in enumerate(plan.changes):
             if time.monotonic() > deadline:
                 return UniverseResult(
@@ -117,13 +128,17 @@ def construct_universe(repository: Path, plan: UniversePlan) -> UniverseResult:
                            object_dir=objects).decode("ascii").split()
             if not parents or any(not re.fullmatch(r"[a-f0-9]{40}", oid) for oid in parents):
                 raise HistoryError("Invalid or unavailable change commit.")
-            if len(parents) != 2:
+            parent = mainlines.get(change)
+            if len(parents) == 2 and parent is None:
+                parent = 1
+            elif len(parents) <= 2 or parent is None or parent >= len(parents):
                 return UniverseResult(
                     plan.identity, plan, "unsupported", None, None, index,
-                    "Root and merge changes need explicit semantics.", version, incomplete_quality,
+                    "Root changes are unsupported. Merges require a valid explicit mainline.",
+                    version, incomplete_quality,
                 )
             patch = _git(shadow, "diff-tree", "--binary", "--full-index", "--no-renames",
-                         "--no-ext-diff", "--no-textconv", "-r", "-p", parents[1], parents[0],
+                         "--no-ext-diff", "--no-textconv", "-r", "-p", parents[parent], parents[0],
                          object_dir=objects)
             if patch:
                 patch_file = shadow / "universe.patch"
