@@ -43,3 +43,9 @@ Change descriptions expose repository-relative paths and Git object identifiers;
 these may reveal private information even though local filesystem paths and Git
 configuration are not exported. A patch digest identifies the observed bytes,
 not authorship, repository membership or trusted provenance.
+
+Cooperative cancellation checks metadata copy and Git child execution and reaps
+the direct Git child. It does not interrupt an individual filesystem operation,
+and cancellation is not evidence of isolation against a malicious kernel or
+arbitrary subprocess trees. Pack destination paths still require a trusted,
+nonconcurrently modified parent directory.

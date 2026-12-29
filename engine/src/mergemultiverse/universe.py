@@ -8,9 +8,11 @@ import re
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
+from threading import Event
 from uuid import UUID
 
 from mergemultiverse.history import (
+    GitCancelled,
     GitOutputLimit,
     GitTimeout,
     HistoryError,
@@ -198,6 +200,7 @@ def _oid(raw: bytes) -> str:
 
 def construct_universe(
     repository: Path, plan: UniversePlan, *, pack_path: Path | None = None,
+    cancel: Event | None = None,
 ) -> UniverseResult:
     """Apply root, single-parent or selected merge-parent diffs to a private index.
 
@@ -205,6 +208,19 @@ def construct_universe(
     execute repository code. Merge commits require an explicit parent.
     Shallow repositories fail closed.
     """
+    try:
+        return _construct_universe(repository, plan, pack_path=pack_path, cancel=cancel)
+    except GitCancelled:
+        return UniverseResult(
+            plan.identity, plan, "cancelled", None, None, None,
+            "Construction was cancelled; reference comparison is unavailable.", "unavailable",
+            failure_kind="cancelled",
+        )
+
+
+def _construct_universe(
+    repository: Path, plan: UniversePlan, *, pack_path: Path | None, cancel: Event | None,
+) -> UniverseResult:
     root = repository.resolve()
     if not root.is_dir():
         raise HistoryError("Repository directory is unavailable.")
@@ -216,9 +232,9 @@ def construct_universe(
     def run(root: Path, *args: str, object_dir: Path | None = None,
             synthetic: bool = False, stdin_data: bytes | None = None) -> bytes:
         return _git(root, *args, object_dir=object_dir, synthetic=synthetic, deadline=deadline,
-                    stdin_data=stdin_data)
+                    stdin_data=stdin_data, cancel=cancel)
 
-    with _isolated_metadata(root, deadline=deadline) as (shadow, objects):
+    with _isolated_metadata(root, deadline=deadline, cancel=cancel) as (shadow, objects):
         version = run(shadow, "--version").decode("ascii", errors="replace").strip()
         match = re.match(r"git version (\d+)\.(\d+)", version)
         if match is None or tuple(map(int, match.groups())) < (2, 36):
@@ -278,6 +294,8 @@ def construct_universe(
                 try:
                     run(shadow, "apply", "--cached", "--3way", "--", str(patch_file),
                          object_dir=objects)
+                except GitCancelled:
+                    raise
                 except (GitTimeout, GitOutputLimit) as exc:
                     exhausted = time.monotonic() >= deadline
                     failure = ("budget_exceeded" if exhausted else
@@ -324,6 +342,8 @@ def construct_universe(
                 raise HistoryError("Universe pack checksum mismatch.")
             created = False
             try:
+                if cancel is not None and cancel.is_set():
+                    raise GitCancelled("Pack export cancelled.")
                 with pack_path.open("xb") as output:
                     created = True
                     output.write(pack)
@@ -331,6 +351,12 @@ def construct_universe(
                     os.fsync(output.fileno())
                 if time.monotonic() >= deadline:
                     raise HistoryError("Construction time budget exceeded.")
+                if cancel is not None and cancel.is_set():
+                    raise GitCancelled("Pack export cancelled.")
+            except GitCancelled:
+                if created:
+                    pack_path.unlink(missing_ok=True)
+                raise
             except (OSError, HistoryError) as exc:
                 if created:
                     pack_path.unlink(missing_ok=True)
@@ -338,6 +364,8 @@ def construct_universe(
             limitation = "Git objects exported to a bounded pack; runtime behavior is not tested."
             if quality == "RECONSTRUCTED_WITH_LIMITATIONS":
                 limitation = "Selected reference tree differs. " + limitation
+        if pack_path is None and cancel is not None and cancel.is_set():
+            raise GitCancelled("Universe construction cancelled.")
         return UniverseResult(
             plan.identity, plan, "constructed", tree, current, None, limitation, version, quality,
             objects_persisted=pack_path is not None,

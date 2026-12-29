@@ -1,5 +1,6 @@
 import json
 import subprocess
+import threading
 from pathlib import Path
 
 import pytest
@@ -156,11 +157,12 @@ def test_old_git_is_rejected(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
     def fake_git(
         root: Path, *args: str, object_dir: Path | None = None,
         synthetic: bool = False, deadline: float | None = None, stdin_data: bytes | None = None,
+        cancel: threading.Event | None = None,
     ) -> bytes:
         if args == ("--version",):
             return b"git version 2.35.1\n"
         return actual(root, *args, object_dir=object_dir, synthetic=synthetic, deadline=deadline,
-                      stdin_data=stdin_data)
+                      stdin_data=stdin_data, cancel=cancel)
 
     monkeypatch.setattr(history, "_git", fake_git)
     with pytest.raises(HistoryError, match="2.36"):
@@ -497,6 +499,26 @@ def test_git_output_limit_is_distinct_from_command_failure(tmp_path: Path) -> No
         history._git(tmp_path, "cat-file", "blob", oid)
     with pytest.raises(history.GitTimeout):
         history._git(tmp_path, "--version", deadline=history.time.monotonic() - 1)
+
+
+def test_cancelled_git_child_is_reaped(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from mergemultiverse import history
+
+    original = history.subprocess.Popen
+    cancelled = threading.Event()
+    children = []
+
+    def start_then_cancel(*args, **kwargs):
+        child = original(*args, **kwargs)
+        children.append(child)
+        cancelled.set()
+        return child
+
+    monkeypatch.setattr(history.subprocess, "Popen", start_then_cancel)
+    with pytest.raises(history.GitCancelled):
+        history._git(tmp_path, "--version", cancel=cancelled)
+    assert children[0].returncode is not None
+    assert children[0].stdout.closed
 
 
 def test_expired_snapshot_deadline(tmp_path: Path) -> None:

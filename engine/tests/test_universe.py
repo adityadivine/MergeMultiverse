@@ -1,6 +1,7 @@
 import json
 import subprocess
 from pathlib import Path
+from threading import Event
 
 import pytest
 from typer.testing import CliRunner
@@ -119,6 +120,35 @@ def test_git_resource_failures_are_not_conflicts(
     result = construct_universe(tmp_path, UniversePlan(REPOSITORY_ID, base, (change,)))
     assert result.status == "failed" and result.failure_kind == failure_kind
     assert result.conflicts == () and result.tree is None and result.commit is None
+
+
+def test_cancellation_preserves_source_and_does_not_export(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from mergemultiverse import universe
+
+    repository = tmp_path / "repository"
+    repository.mkdir()
+    base = init(repository)
+    (repository / "base.txt").write_text("dirty\n", encoding="utf-8")
+    before = git(repository, "status", "--porcelain")
+    cancel = Event()
+    actual = universe._git
+
+    def cancel_before_read(root: Path, *args: str, **kwargs: object) -> bytes:
+        if args and args[0] == "read-tree":
+            cancel.set()
+        return actual(root, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(universe, "_git", cancel_before_read)
+    destination = tmp_path / "universe.pack"
+    result = construct_universe(repository, UniversePlan(REPOSITORY_ID, base, ()),
+                                pack_path=destination, cancel=cancel)
+    assert result.status == "cancelled" and result.failure_kind == "cancelled"
+    assert result.tree is None and result.commit is None and not destination.exists()
+    assert result.reference_quality == "UNAVAILABLE_REFERENCE"
+    assert git(repository, "status", "--porcelain") == before
+    assert (repository / "base.txt").read_text(encoding="utf-8") == "dirty\n"
 
 
 

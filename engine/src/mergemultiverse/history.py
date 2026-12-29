@@ -27,6 +27,10 @@ class GitOutputLimit(HistoryError):
     """A Git operation exceeded its bounded output allowance."""
 
 
+class GitCancelled(HistoryError):
+    """A caller cancelled a Git operation or metadata snapshot."""
+
+
 @dataclass(frozen=True)
 class Commit:
     oid: str
@@ -49,7 +53,10 @@ class History:
 def _git(
     root: Path, *args: str, object_dir: Path | None = None, synthetic: bool = False,
     deadline: float | None = None, stdin_data: bytes | None = None,
+    cancel: threading.Event | None = None,
 ) -> bytes:
+    if cancel is not None and cancel.is_set():
+        raise GitCancelled("Git operation cancelled.")
     timeout = 10.0 if deadline is None else min(10.0, deadline - time.monotonic())
     if timeout <= 0:
         raise GitTimeout("Git operation deadline exceeded.")
@@ -108,9 +115,24 @@ def _git(
     reader = threading.Thread(target=collect, daemon=True)
     reader.start()
     try:
-        code = process.wait(timeout=timeout)
-    except subprocess.TimeoutExpired as exc:
-        raise GitTimeout("Git inspection timed out.") from exc
+        if cancel is None:
+            try:
+                code = process.wait(timeout=timeout)
+            except subprocess.TimeoutExpired as exc:
+                raise GitTimeout("Git inspection timed out.") from exc
+        else:
+            end = time.monotonic() + timeout
+            while True:
+                if cancel.is_set():
+                    raise GitCancelled("Git operation cancelled.")
+                remaining = end - time.monotonic()
+                if remaining <= 0:
+                    raise GitTimeout("Git inspection timed out.")
+                try:
+                    code = process.wait(timeout=min(0.1, remaining))
+                    break
+                except subprocess.TimeoutExpired:
+                    continue
     finally:
         if process.poll() is None:
             process.kill()
@@ -131,7 +153,9 @@ def _git(
 
 
 @contextmanager
-def _isolated_metadata(root: Path, *, deadline: float | None = None) -> Iterator[tuple[Path, Path]]:
+def _isolated_metadata(
+    root: Path, *, deadline: float | None = None, cancel: threading.Event | None = None,
+) -> Iterator[tuple[Path, Path]]:
     """Copy bounded Git objects and refs with descriptor-relative no-follow opens.
 
     This intentionally fails closed on platforms without the required POSIX APIs.
@@ -164,6 +188,8 @@ def _isolated_metadata(root: Path, *, deadline: float | None = None) -> Iterator
         return old != new
 
     def budget() -> None:
+        if cancel is not None and cancel.is_set():
+            raise GitCancelled("Git snapshot cancelled.")
         if count > 200000 or time.monotonic() >= snapshot_deadline:
             raise HistoryError("Git snapshot inspection limit exceeded.")
 
@@ -235,7 +261,8 @@ def _isolated_metadata(root: Path, *, deadline: float | None = None) -> Iterator
             source_device = os.fstat(source).st_dev
             shadow = Path(temporary)
             budget()
-            _git(shadow, "init", "--bare", "--template=", ".", deadline=snapshot_deadline)
+            _git(shadow, "init", "--bare", "--template=", ".", deadline=snapshot_deadline,
+                 cancel=cancel)
             # git init creates these paths; replace only in this private temporary directory.
             (shadow / "HEAD").unlink()
             copy_file(source, "HEAD", shadow / "HEAD", metadata=True)

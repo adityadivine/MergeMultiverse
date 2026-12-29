@@ -32,3 +32,12 @@ only unmerged index entries establish the latter. Other failed applies without
 unmerged entries remain `apply_failure_unknown`, not an inferred software or
 infrastructure failure. Failures outside the apply step may still raise a
 sanitized error rather than a structured universe result.
+
+The Python construction API accepts a cancellation event. Snapshot traversal
+checks it between bounded reads, and a running Git child is polled and reaped
+on cancellation. A cancelled result has no tree or commit and conservatively
+marks reference quality unavailable. Cancellation is cooperative: filesystem
+operations such as an individual read, write or fsync cannot be interrupted by
+this mechanism, and a cancellation arriving after a pack has successfully
+finished may be too late. This is not a hard wall-clock guarantee or an API job
+manager.

@@ -319,3 +319,15 @@ long-running Git timeout. Offline isolated Ruff, mypy and pytest passed
 `4021de758f3fe59e009f053a705dd80e9babbc5f57a3f80a92910de835fbc82d`,
 runner `6b13faef54ad5f33fb7cd941bc0d2fbd10ce0d918e9762af1a96bd4975fe5f24`.
 Hosted CI pending. Failures outside apply are not yet all structured results.
+
+Head d79a65b passed Foundation 52467650683 and Planning 52467650785.
+Added cooperative cancellation to snapshot traversal and Git child waits;
+cancelled construction returns no result objects and a conservative reference
+quality. Tests check cancellation before a real Git child wait, child reaping,
+and preservation of a dirty source with no pack export. A single blocking
+filesystem operation remains noninterruptible and late pack cancellation may
+arrive after success. Offline Ruff, mypy and pytest passed (122 passed, 1 skipped)
+using the previously recorded image and limits. Manifest
+`2ea358d11d9f4a420bcab6b9bc7d83baabd357ee6c22cbe7d731eca4b9a84bd0`,
+runner `343fd018197983c147e0892a7613c47aadf04c8cfa16fe4a464030c06e5c19e7`.
+Hosted CI pending; no full hostile-repository security claim is made.
