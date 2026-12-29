@@ -10,6 +10,7 @@ import subprocess
 import sys
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from urllib.parse import urlencode
 
 MAX_RESPONSE = 2 * 1024 * 1024
 
@@ -32,13 +33,16 @@ class PublicRepository:
 # This fixed program runs in an isolated Python subprocess. It never executes the
 # returned data, follows redirects, uses proxies, or accepts an arbitrary URL.
 _FETCH = r'''
-import base64, json, sys, urllib.error, urllib.request
+import base64, json, re, sys, urllib.error, urllib.parse, urllib.request
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
         return None
 try:
     request_data = json.load(sys.stdin)
     url = "https://api.github.com/repos/" + request_data["owner"] + "/" + request_data["name"]
+    if request_data.get("operation") == "history":
+        url += "/commits?" + urllib.parse.urlencode({"sha": request_data["sha"],
+            "per_page": request_data["limit"], "page": request_data["page"]})
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
     request = urllib.request.Request(url, headers={"User-Agent": "MergeMultiverse/0.1",
         "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"})
@@ -48,7 +52,9 @@ try:
             if len(data) > 2 * 1024 * 1024:
                 result = {"error": "oversized"}
             else:
-                result = {"body": base64.b64encode(data).decode("ascii")}
+                links = response.headers.get("Link", "")
+                has_next = bool(re.search(r'<[^>]+>;\s*rel="next"', links))
+                result = {"body": base64.b64encode(data).decode("ascii"), "has_next": has_next}
     except urllib.error.HTTPError as exc:
         result = {"error": "rate_limited" if exc.code == 429 or
             (exc.code == 403 and exc.headers.get("X-RateLimit-Remaining") == "0") else "http",
@@ -66,7 +72,7 @@ def _validate_names(owner: str, name: str) -> None:
         raise GitHubError("Invalid GitHub repository name.")
 
 
-def _decode_response(owner: str, name: str, response: bytes) -> PublicRepository:
+def _decode_envelope(response: bytes) -> tuple[bytes, bool]:
     try:
         envelope = json.loads(response)
         if not isinstance(envelope, dict):
@@ -83,6 +89,17 @@ def _decode_response(owner: str, name: str, response: bytes) -> PublicRepository
         data = base64.b64decode(envelope["body"], validate=True)
         if len(data) > MAX_RESPONSE:
             raise GitHubError("GitHub metadata exceeded the size limit.")
+        has_next = envelope.get("has_next", False)
+        if type(has_next) is not bool:
+            raise ValueError("Invalid pagination")
+        return data, has_next
+    except (ValueError, KeyError, TypeError, binascii.Error, RecursionError) as exc:
+        raise GitHubError("GitHub returned invalid repository metadata.") from exc
+
+
+def _decode_response(owner: str, name: str, response: bytes) -> PublicRepository:
+    try:
+        data, _ = _decode_envelope(response)
         payload = json.loads(data)
         if not isinstance(payload, dict):
             raise ValueError("Invalid metadata")
@@ -101,15 +118,13 @@ def _decode_response(owner: str, name: str, response: bytes) -> PublicRepository
                             f"https://github.com/{owner}/{name}", datetime.now(UTC).isoformat())
 
 
-def public_repository(owner: str, name: str) -> PublicRepository:
-    """Fetch a bounded, public repository description from the fixed GitHub API host."""
-    _validate_names(owner, name)
+def _fetch(request: dict[str, str | int]) -> bytes:
     allowed = ("PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "LANG", "LC_ALL")
     environment = {key: os.environ[key] for key in allowed if key in os.environ}
     try:
         result = subprocess.run(
             [sys.executable, "-I", "-S", "-c", _FETCH],
-            input=json.dumps({"owner": owner, "name": name}).encode(),
+            input=json.dumps(request).encode(),
             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=environment,
             timeout=15, check=False,
         )
@@ -117,4 +132,94 @@ def public_repository(owner: str, name: str) -> PublicRepository:
         raise GitHubError("GitHub metadata request failed or timed out.") from exc
     if result.returncode or len(result.stdout) > 3 * MAX_RESPONSE:
         raise GitHubError("GitHub metadata request failed.")
-    return _decode_response(owner, name, result.stdout)
+    return result.stdout
+
+
+def public_repository(owner: str, name: str) -> PublicRepository:
+    """Fetch a bounded, public repository description from the fixed GitHub API host."""
+    _validate_names(owner, name)
+    return _decode_response(owner, name, _fetch({"owner": owner, "name": name}))
+
+
+@dataclass(frozen=True)
+class PublicCommit:
+    oid: str
+    parents: tuple[str, ...]
+    committed_at: str
+
+
+@dataclass(frozen=True)
+class PublicHistoryPage:
+    pinned_commit: str
+    page: int
+    commits: tuple[PublicCommit, ...]
+    next_page: int | None
+    coverage: str
+    source_url: str
+    retrieved_at: str
+
+
+def _decode_history(
+    owner: str, name: str, sha: str, page: int, limit: int, response: bytes,
+) -> PublicHistoryPage:
+    try:
+        data, has_next = _decode_envelope(response)
+        payload = json.loads(data)
+        if not isinstance(payload, list) or len(payload) > limit:
+            raise ValueError("Invalid page")
+        commits: list[PublicCommit] = []
+        seen: set[str] = set()
+        for item in payload:
+            if not isinstance(item, dict):
+                raise ValueError("Invalid commit")
+            oid = item.get("sha")
+            parents = item.get("parents")
+            commit_data = item.get("commit")
+            if not isinstance(oid, str) or not re.fullmatch(r"[a-f0-9]{40}", oid):
+                raise ValueError("Invalid commit ID")
+            if oid in seen or not isinstance(parents, list) or len(parents) > 1000:
+                raise ValueError("Invalid parents")
+            parent_ids: list[str] = []
+            for parent in parents:
+                parent_id = parent.get("sha") if isinstance(parent, dict) else None
+                if not isinstance(parent_id, str) or not re.fullmatch(r"[a-f0-9]{40}", parent_id):
+                    raise ValueError("Invalid parent")
+                parent_ids.append(parent_id)
+            committer = commit_data.get("committer") if isinstance(commit_data, dict) else None
+            date = committer.get("date") if isinstance(committer, dict) else None
+            if not isinstance(date, str) or len(date) > 64:
+                raise ValueError("Invalid timestamp")
+            parsed = datetime.fromisoformat(date.replace("Z", "+00:00"))
+            if parsed.tzinfo is None:
+                raise ValueError("Timestamp lacks timezone")
+            commits.append(PublicCommit(oid, tuple(parent_ids), date))
+            seen.add(oid)
+        if page == 1 and (not commits or commits[0].oid != sha):
+            raise ValueError("Pinned commit mismatch")
+        more = has_next or len(commits) == limit
+        next_page = page + 1 if more and page < 1000 else None
+        coverage = "page_limit" if more and next_page is None else (
+            "partial" if more else "end_of_history"
+        )
+    except (ValueError, TypeError, RecursionError) as exc:
+        raise GitHubError("GitHub returned invalid commit history.") from exc
+    query = urlencode({"sha": sha, "per_page": limit, "page": page})
+    url = f"https://api.github.com/repos/{owner}/{name}/commits?{query}"
+    return PublicHistoryPage(sha, page, tuple(commits), next_page, coverage, url,
+                             datetime.now(UTC).isoformat())
+
+
+def public_history(
+    owner: str, name: str, sha: str, page: int = 1, limit: int = 30,
+) -> PublicHistoryPage:
+    """Fetch one bounded page anchored to an exact public GitHub commit."""
+    _validate_names(owner, name)
+    if not re.fullmatch(r"[a-f0-9]{40}", sha):
+        raise GitHubError("Select a full lowercase SHA-1 commit ID.")
+    if type(page) is not int or not 1 <= page <= 1000:
+        raise GitHubError("Page must be between 1 and 1000.")
+    if type(limit) is not int or not 1 <= limit <= 30:
+        raise GitHubError("Page size must be between 1 and 30.")
+    response = _fetch({"operation": "history", "owner": owner, "name": name,
+                       "sha": sha, "page": page, "limit": limit})
+    return _decode_history(owner, name, sha, page, limit, response)

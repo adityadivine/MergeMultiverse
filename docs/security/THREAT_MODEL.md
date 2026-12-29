@@ -21,3 +21,6 @@ The working-tree reader copies bounded Git metadata and objects into a temporary
 
 
 The in-progress public GitHub metadata adapter uses validated owner/repository components, a fixed HTTPS API host, default TLS verification, disabled proxies and redirects, no credentials, bounded response size and a 15-second subprocess deadline. Its parser only exports selected metadata fields. Offline tests cover validation, rate-limit/error handling, malicious remote fields and the actual network-disabled failure path. A real GitHub API response has not been tested through the adapter; remote cloning and private credentials are not implemented.
+
+
+The public GitHub history preview accepts only a full lowercase SHA-1 anchor and bounded page/size values. It treats pagination header links as a next-page signal only and reconstructs all requests on the fixed API host; it does not follow supplied link targets. A full page without a next link remains potentially incomplete. Fixture and network-disabled tests have passed, but live API behavior, remote acquisition and authenticated access are not verified.

@@ -12,3 +12,5 @@ Local history preview: `uv run --locked mergemultiverse history /path/to/reposit
 
 
 Public GitHub metadata preview: `uv run --locked mergemultiverse github-repository OWNER NAME` requests limited public metadata from the fixed GitHub API host. It does not clone a repository or accept credentials, proxies or redirects. It reports rate limits and request failures; live API compatibility is not yet verified.
+
+Public GitHub history preview: `uv run --locked mergemultiverse github-history OWNER NAME FULL_SHA --limit 30` requests a bounded page anchored to the supplied lowercase SHA-1 ID. Pass the returned `next_page` through `--page`; the application reconstructs requests on the fixed API host instead of following header URLs. `end_of_history` applies to the returned page and does not prove that earlier pages were collected. A full page without a next link is treated conservatively as potentially incomplete, and page 1000 is a hard cap. This path has not been verified against the live API; it does not clone, resolve branch names, accept credentials or execute remote code.

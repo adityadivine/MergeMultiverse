@@ -68,3 +68,16 @@ def github_repository(owner: str, name: str) -> None:
         typer.echo(f"GitHub metadata unavailable: {exc}", err=True)
         raise typer.Exit(1) from exc
     typer.echo(json.dumps(asdict(result)))
+
+
+@app.command("github-history")
+def github_history(owner: str, name: str, sha: str, page: int = 1, limit: int = 30) -> None:
+    """Fetch one bounded public GitHub history page pinned to a commit ID."""
+    from mergemultiverse.github import GitHubError, public_history
+
+    try:
+        result = public_history(owner, name, sha, page, limit)
+    except GitHubError as exc:
+        typer.echo(f"GitHub history unavailable: {exc}", err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(json.dumps(asdict(result)))

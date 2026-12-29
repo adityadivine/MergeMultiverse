@@ -85,6 +85,8 @@ def test_fetch_program_disables_redirects_and_bounds_body(
     oversized: bool, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
 ) -> None:
     class Response:
+        headers = {"Link": '<https://api.github.com/anything>; rel="next"'}
+
         def __enter__(self) -> "Response":
             return self
 
@@ -115,6 +117,7 @@ def test_fetch_program_disables_redirects_and_bounds_body(
         assert result == {"error": "oversized"}
     else:
         assert base64.b64decode(result["body"]) == b"{}"
+        assert result["has_next"] is True
 
 
 def test_recorded_public_api_fields_are_accepted() -> None:
@@ -124,3 +127,92 @@ def test_recorded_public_api_fields_are_accepted() -> None:
     result = github._decode_response("octocat", "Hello-World", envelope(payload))
     assert result.github_id == 1296269
     assert result.default_branch == "master"
+
+
+def test_public_history_is_pinned_bounded_and_conservative(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sha = "a" * 40
+    parent = "b" * 40
+    payload = [{"sha": sha, "parents": [{"sha": parent}],
+                "commit": {"committer": {"date": "2026-01-01T00:00:00Z"}}}]
+    calls: list[dict] = []
+
+    def fake_run(args: list, **kwargs: object) -> subprocess.CompletedProcess:
+        request = json.loads(kwargs["input"])
+        calls.append(request)
+        body = payload if request["page"] == 1 else []
+        return subprocess.CompletedProcess(args, 0, envelope(body))
+
+    monkeypatch.setattr(github.subprocess, "run", fake_run)
+    first = github.public_history("owner", "repo", sha, limit=1)
+    assert first.commits[0].parents == (parent,)
+    assert first.coverage == "partial" and first.next_page == 2
+    assert calls[0]["sha"] == sha and calls[0]["operation"] == "history"
+    second = github.public_history("owner", "repo", sha, page=2, limit=1)
+    assert second.coverage == "end_of_history" and second.next_page is None
+    assert second.commits == ()
+    cli = CliRunner().invoke(app, ["github-history", "owner", "repo", sha, "--limit", "1"])
+    assert cli.exit_code == 0, cli.output
+    assert json.loads(cli.output)["next_page"] == 2
+
+
+def test_public_history_rejects_invalid_or_unpinned_data(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def unexpected(*args: object, **kwargs: object) -> None:
+        raise AssertionError("network must not be started")
+
+    monkeypatch.setattr(github.subprocess, "run", unexpected)
+    with pytest.raises(github.GitHubError, match="full lowercase"):
+        github.public_history("owner", "repo", "main")
+    sha = "a" * 40
+    invalid = [{"sha": "b" * 40, "parents": [],
+                "commit": {"committer": {"date": "2026-01-01T00:00:00Z"}}}]
+    with pytest.raises(github.GitHubError, match="invalid commit history"):
+        github._decode_history("owner", "repo", sha, 1, 30, envelope(invalid))
+    invalid[0]["sha"] = sha
+    invalid[0]["commit"] = {"committer": {"date": "2026-01-01T00:00:00"}}
+    with pytest.raises(github.GitHubError, match="invalid commit history"):
+        github._decode_history("owner", "repo", sha, 1, 30, envelope(invalid))
+
+
+def test_public_history_reports_page_cap() -> None:
+    sha = "a" * 40
+    item = {"sha": sha, "parents": [],
+            "commit": {"committer": {"date": "2026-01-01T00:00:00Z"}}}
+    result = github._decode_history("owner", "repo", sha, 1000, 1, envelope([item]))
+    assert result.coverage == "page_limit" and result.next_page is None
+
+
+def test_fetch_program_builds_only_fixed_host_history_url(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    class Response:
+        headers = {"Link": '<https://untrusted.invalid/>; rel="next"'}
+
+        def __enter__(self) -> "Response":
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            pass
+
+        def read(self, maximum: int) -> bytes:
+            return b"[]"
+
+    class Opener:
+        def open(self, request: urllib.request.Request, timeout: int) -> Response:
+            expected = "https://api.github.com/repos/owner/repo/commits?"
+            assert request.full_url.startswith(expected)
+            assert "sha=" + "a" * 40 in request.full_url
+            assert "page=2" in request.full_url and "per_page=10" in request.full_url
+            return Response()
+
+    monkeypatch.setattr(urllib.request, "build_opener", lambda *args: Opener())
+    request = {"operation": "history", "owner": "owner", "name": "repo",
+               "sha": "a" * 40, "page": 2, "limit": 10}
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(request)))
+    exec(github._FETCH, {})  # Fixed first-party fetch program; the opener is a fixture.
+    result = json.loads(capsys.readouterr().out)
+    assert result["has_next"] is True
+    assert "untrusted.invalid" not in json.dumps(result)
