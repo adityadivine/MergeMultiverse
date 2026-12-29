@@ -182,3 +182,31 @@ def github_ancestry(owner: str, name: str, sha: str) -> None:
         typer.echo(f"GitHub ancestry unavailable: {exc}", err=True)
         raise typer.Exit(1) from exc
     typer.echo(json.dumps({**asdict(ancestry), "raw_commit_objects_verified": False}))
+
+
+@app.command("github-commit")
+def github_commit(owner: str, name: str, sha: str, cache: Path | None = None) -> None:
+    """Verify a reconstructable commit; optionally use a trusted local cache."""
+    from mergemultiverse.acquisition import VerifiedAcquisition
+    from mergemultiverse.github import GitHubError, _validate_names
+    from mergemultiverse.object_cache import CacheError, ObjectCache
+
+    try:
+        _validate_names(owner, name)
+        if cache is None:
+            result = VerifiedAcquisition(owner, name).commit(sha)
+        else:
+            with ObjectCache(cache) as store:
+                result = VerifiedAcquisition(owner, name, store).commit(sha)
+    except (GitHubError, CacheError) as exc:
+        typer.echo(f"GitHub commit unavailable: {exc}", err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(json.dumps({
+        "oid": result.oid,
+        "kind": result.kind,
+        "object_bytes": len(result.data),
+        "from_cache": result.from_cache,
+        "object_identity_verified": True,
+        "signature_verified": False,
+        "repository_membership_verified": False,
+    }))
