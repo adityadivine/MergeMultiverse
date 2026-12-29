@@ -215,3 +215,9 @@ Next gate: exact-head CI on the synchronized branch, then change modelling.
 
 
 M03 PR #4 final head b964bc9 had Planning 52449363004 pass and Foundation 52449362966 fail on two Ruff E501 lines. Corrected both lines. Local offline container verification could not start because the Docker Desktop Linux engine pipe was absent. Hosted verification of the correction remains pending. M02 main merge is b22bdd1; do not treat earlier progress notes as current.
+
+On head 81fea8a, Planning 52461909304 passed; Foundation 52461909330
+passed Ruff and mypy but pytest reported 109 passed, 2 skipped, and one
+failure: the old-Git test double did not accept the new deadline argument.
+The test double now forwards the full Git helper interface; this fix awaits CI.
+
