@@ -15,3 +15,16 @@ Status: requirements, not an implemented schema. Version every portable artifact
 - AI claims: evidence associations and source scope are checked, but citation existence alone does not entail support. Historical cutoffs and proposal approvals are enforced outside the model.
 
 These are design constraints, not a published wire format. M01 must produce actual schemas, examples and cross-runtime checks; no compatibility is claimed until those pass.
+
+## Universe plan v1 preview
+
+`packages/contracts/schemas/universe-plan-v1.json` describes the current
+commit-diff-only plan representation, with a shared example and canonical
+encoding vector. Serialize the validated plan as compact JSON with object keys
+sorted lexicographically, preserving array order, and encode as ASCII. All v1
+string fields are restricted to ASCII. The plan ID is SHA-256 of those bytes;
+there is no separate domain prefix in v1. This identifier is not an approval
+digest or proof that the repository matches the supplied UUID. Structural schema
+validation alone cannot check commit existence, merge parent semantics or the
+engine's restriction on repeated commits with mainlines. Other operation types,
+budget inputs and full investigation interchange remain future contracts.

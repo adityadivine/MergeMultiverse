@@ -1,0 +1,4 @@
+{
+  "canonical": "{\"base\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"operations\":[{\"commit\":\"cccccccccccccccccccccccccccccccccccccccc\",\"kind\":\"apply_commit_diff\"},{\"commit\":\"dddddddddddddddddddddddddddddddddddddddd\",\"kind\":\"apply_commit_diff\",\"mainline\":2}],\"policy\":\"git-apply-cached-3way-v1\",\"reference\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"repository_id\":\"f6e2e1c4-93ba-4591-81ca-35c5594beabd\",\"version\":\"1\"}",
+  "sha256": "ddde12d55a7a59c59f0dd7943a21c6182bcc72214eb7408ce98bb960f16b6adb"
+}

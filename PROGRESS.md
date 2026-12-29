@@ -237,3 +237,9 @@ On f16b877, Planning 52464019150 passed. Foundation 52464019022 engine
 passed Ruff, mypy, pytest (111 passed, 2 skipped), live snapshot verification
 (1 passed), and network-disabled regressions (112 passed, 1 skipped). The web
 check completed successfully; the enclosing job was finishing at inspection.
+
+M03 head ec562ca passed Foundation 52464120560 and Planning 52464120545.
+Added a commit-diff universe plan schema, shared example and canonical SHA-256
+vector, with independent Python and TypeScript contract checks. Schema-only
+validation cannot enforce Git semantics or all engine invariants. This batch
+has not yet been verified in CI; M03 remains incomplete.
