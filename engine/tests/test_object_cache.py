@@ -97,3 +97,49 @@ def test_symbolic_link_rejected(tmp_path: Path) -> None:
     link.symlink_to(target)
     with pytest.raises(CacheError, match="Symbolic link"):
         ObjectCache(link)
+
+
+@pytest.mark.parametrize("suffix", ["-journal", "-wal", "-shm"])
+def test_unsafe_sidecar_rejected(tmp_path: Path, suffix: str) -> None:
+    path = tmp_path / "cache.sqlite3"
+    target = tmp_path / "target"
+    target.write_bytes(b"unchanged")
+    Path(str(path) + suffix).symlink_to(target)
+    with pytest.raises(CacheError, match="Unsafe SQLite sidecar"):
+        ObjectCache(path)
+    assert target.read_bytes() == b"unchanged"
+
+
+def test_directory_rejected(tmp_path: Path) -> None:
+    with pytest.raises(CacheError, match="regular file"):
+        ObjectCache(tmp_path)
+
+
+def test_actual_payload_size_used(tmp_path: Path) -> None:
+    with ObjectCache(tmp_path / "cache.sqlite3") as cache:
+        raw = b"original"
+        oid = object_id("blob", raw)
+        cache.put("blob", oid, raw)
+        cache.connection.execute("UPDATE objects SET size = 0")
+        cache.connection.commit()
+        assert cache.stats()["object_bytes"] == len(raw)
+        assert cache.get("blob", oid) is None
+
+
+def test_physical_page_budget(tmp_path: Path) -> None:
+    budget = 1024 * 1024
+    with ObjectCache(tmp_path / "cache.sqlite3", max_bytes=budget) as cache:
+        size = cache.connection.execute("PRAGMA page_size").fetchone()[0]
+        limit = cache.connection.execute("PRAGMA max_page_count").fetchone()[0]
+        assert size * limit <= budget * 2 + 4 * 1024 * 1024
+
+
+def test_multiple_connections_share_cache(tmp_path: Path) -> None:
+    path = tmp_path / "cache.sqlite3"
+    raw = b"shared"
+    oid = object_id("blob", raw)
+    with ObjectCache(path) as first, ObjectCache(path) as second:
+        first.put("blob", oid, raw)
+        assert second.get("blob", oid) == raw
+        second.clear()
+        assert first.get("blob", oid) is None
