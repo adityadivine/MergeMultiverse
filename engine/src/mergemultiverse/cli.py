@@ -53,3 +53,16 @@ def show_changes(repository: Path, commit: str, limit: int = 1000) -> None:
         typer.echo(f"Changes unavailable: {type(exc).__name__}", err=True)
         raise typer.Exit(1) from exc
     typer.echo(json.dumps(asdict(result)))
+
+
+@app.command("github-repository")
+def github_repository(owner: str, name: str) -> None:
+    """Fetch limited public GitHub repository metadata."""
+    from mergemultiverse.github import GitHubError, public_repository
+
+    try:
+        result = public_repository(owner, name)
+    except GitHubError as exc:
+        typer.echo(f"GitHub metadata unavailable: {exc}", err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(json.dumps(asdict(result)))
