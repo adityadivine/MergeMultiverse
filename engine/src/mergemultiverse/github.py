@@ -546,6 +546,32 @@ def public_verified_tree(owner: str, name: str, sha: str) -> RemoteTree:
     return tree
 
 
+def _cached_tree(oid: str, raw: bytes) -> RemoteTree:
+    """Decode a verified canonical tree without materializing filesystem paths."""
+    modes = {b"40000": ("040000", "tree"), b"100644": ("100644", "blob"),
+             b"100755": ("100755", "blob"), b"120000": ("120000", "blob"),
+             b"160000": ("160000", "commit")}
+    entries: list[RemoteTreeEntry] = []
+    seen: set[str] = set()
+    position = 0
+    try:
+        while position < len(raw):
+            space = raw.index(b" ", position)
+            end = raw.index(b"\0", space + 1)
+            mode, kind = modes[raw[position:space]]
+            path = raw[space + 1:end].decode("utf-8")
+            if (not 1 <= len(path) <= 4096 or path in {".", ".."}
+                    or "/" in path or "\\" in path or any(ord(c) < 32 for c in path)
+                    or path in seen or end + 21 > len(raw) or len(entries) >= 10000):
+                raise ValueError("Invalid cached tree entry")
+            seen.add(path)
+            entries.append(RemoteTreeEntry(path, mode, kind, raw[end + 1:end + 21].hex()))
+            position = end + 21
+    except (ValueError, KeyError, UnicodeError) as exc:
+        raise GitHubError("Invalid cached tree representation.") from exc
+    return RemoteTree(oid, tuple(entries), False, "", "")
+
+
 @dataclass(frozen=True)
 class VerifiedSnapshot:
     root_tree: str
@@ -584,7 +610,22 @@ def acquire_verified_snapshot(
         if oid in trees:
             continue
         budget()
-        tree = public_verified_tree(owner, name, oid)
+        cached_tree = cache.get("tree", oid) if cache is not None else None
+        if cached_tree is None:
+            tree = public_verified_tree(owner, name, oid)
+            if cache is not None:
+                entries = sorted(
+                    tree.entries, key=lambda item: item.path.encode("utf-8")
+                    + (b"/" if item.kind == "tree" else b""),
+                )
+                raw = b"".join(
+                    item.mode.lstrip("0").encode("ascii") + b" " + item.path.encode("utf-8")
+                    + b"\0" + bytes.fromhex(item.oid)
+                    for item in entries
+                )
+                cache.put("tree", oid, raw)
+        else:
+            tree = _cached_tree(oid, cached_tree)
         trees[oid] = tree
         for entry in tree.entries:
             if entry.kind == "tree":
