@@ -15,6 +15,8 @@ from datetime import UTC, datetime
 from time import monotonic
 from urllib.parse import quote, urlencode
 
+from mergemultiverse.object_cache import ObjectCache
+
 MAX_RESPONSE = 2 * 1024 * 1024
 
 
@@ -552,7 +554,9 @@ class VerifiedSnapshot:
     total_blob_bytes: int
 
 
-def acquire_verified_snapshot(owner: str, name: str, tree_sha: str) -> VerifiedSnapshot:
+def acquire_verified_snapshot(
+    owner: str, name: str, tree_sha: str, *, cache: ObjectCache | None = None,
+) -> VerifiedSnapshot:
     """Acquire a small verified tree closure in memory, without checkout.
 
     Gitlinks are recorded in trees but their external repositories are not fetched.
@@ -591,7 +595,13 @@ def acquire_verified_snapshot(owner: str, name: str, tree_sha: str) -> VerifiedS
                     pending.append(entry.oid)
             elif entry.kind == "blob" and entry.oid not in blobs:
                 budget()
-                blob = public_verified_blob(owner, name, entry.oid)
+                cached = cache.get("blob", entry.oid) if cache is not None else None
+                if cached is None:
+                    blob = public_verified_blob(owner, name, entry.oid)
+                    if cache is not None:
+                        cache.put("blob", entry.oid, blob)
+                else:
+                    blob = cached
                 total += len(blob)
                 if total > 8 * 1024 * 1024:
                     raise GitHubError("Remote snapshot byte budget exceeded.")
