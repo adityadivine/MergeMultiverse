@@ -9,6 +9,7 @@ import os
 import re
 import subprocess
 import sys
+from collections import deque
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from time import monotonic
@@ -609,11 +610,11 @@ def acquire_remote_ancestry(owner: str, name: str, sha: str) -> RemoteAncestry:
     if not re.fullmatch(r"[a-f0-9]{40}", sha):
         raise GitHubError("Select a full lowercase SHA-1 commit ID.")
     deadline = monotonic() + 60
-    pending = [sha]
+    pending = deque([sha])
     queued = {sha}
     commits: dict[str, PublicCommitTree] = {}
     while pending and len(commits) < 32 and monotonic() < deadline:
-        oid = pending.pop(0)
+        oid = pending.popleft()
         commit = public_commit_tree(owner, name, oid)
         commits[oid] = commit
         for parent in commit.parents:
