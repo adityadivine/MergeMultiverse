@@ -136,3 +136,16 @@ def github_commit_tree(owner: str, name: str, sha: str, authenticated: bool = Fa
         typer.echo(f"GitHub commit metadata unavailable: {exc}", err=True)
         raise typer.Exit(1) from exc
     typer.echo(json.dumps(asdict(result)))
+
+
+@app.command("github-tree")
+def github_tree(owner: str, name: str, sha: str, authenticated: bool = False) -> None:
+    """Inspect a bounded nonrecursive remote Git tree."""
+    from mergemultiverse.github import GitHubError, public_tree
+
+    try:
+        result = public_tree(owner, name, sha, _github_token(authenticated))
+    except GitHubError as exc:
+        typer.echo(f"GitHub tree unavailable: {exc}", err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(json.dumps(asdict(result)))
