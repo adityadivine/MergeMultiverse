@@ -127,30 +127,35 @@ def construct_universe(repository: Path, plan: UniversePlan) -> UniverseResult:
     if not root.is_dir():
         raise HistoryError("Repository directory is unavailable.")
     deadline = time.monotonic() + 120
+
+    def run(root: Path, *args: str, object_dir: Path | None = None,
+            synthetic: bool = False) -> bytes:
+        return _git(root, *args, object_dir=object_dir, synthetic=synthetic, deadline=deadline)
+
     with _isolated_metadata(root) as (shadow, objects):
-        version = _git(shadow, "--version").decode("ascii", errors="replace").strip()
+        version = run(shadow, "--version").decode("ascii", errors="replace").strip()
         match = re.match(r"git version (\d+)\.(\d+)", version)
         if match is None or tuple(map(int, match.groups())) < (2, 36):
             raise HistoryError("Git 2.36 or newer is required.")
-        if _git(shadow, "rev-parse", "--is-shallow-repository") == b"true\n":
+        if run(shadow, "rev-parse", "--is-shallow-repository") == b"true\n":
             raise HistoryError("Universe construction is unavailable for shallow repositories.")
-        _git(shadow, "fsck", "--strict", "--full", "--no-reflogs", "--no-dangling",
+        run(shadow, "fsck", "--strict", "--full", "--no-reflogs", "--no-dangling",
              "--no-progress", object_dir=objects)
-        base = _oid(_git(shadow, "rev-parse", "--verify", "--end-of-options",
+        base = _oid(run(shadow, "rev-parse", "--verify", "--end-of-options",
                          f"{plan.base}^{{commit}}", object_dir=objects))
         if base != plan.base:
             raise HistoryError("Base is not the requested commit.")
         reference_tree = None
         if plan.reference is not None:
-            reference = _oid(_git(shadow, "rev-parse", "--verify", "--end-of-options",
+            reference = _oid(run(shadow, "rev-parse", "--verify", "--end-of-options",
                                   f"{plan.reference}^{{commit}}", object_dir=objects))
             if reference != plan.reference:
                 raise HistoryError("Reference is not the requested commit.")
-            reference_tree = _oid(_git(shadow, "rev-parse", "--verify", "--end-of-options",
+            reference_tree = _oid(run(shadow, "rev-parse", "--verify", "--end-of-options",
                                        f"{reference}^{{tree}}", object_dir=objects))
         incomplete_quality = ("PARTIAL_REFERENCE" if reference_tree is not None
                               else "UNAVAILABLE_REFERENCE")
-        _git(shadow, "read-tree", base, object_dir=objects)
+        run(shadow, "read-tree", base, object_dir=objects)
         current = base
         mainlines = dict(plan.mainlines)
         for index, change in enumerate(plan.changes):
@@ -160,7 +165,7 @@ def construct_universe(repository: Path, plan: UniversePlan) -> UniverseResult:
                     "Construction time budget exceeded.", version, incomplete_quality,
                     failure_kind="budget_exceeded",
                 )
-            parents = _git(shadow, "rev-list", "--parents", "--max-count=1", change,
+            parents = run(shadow, "rev-list", "--parents", "--max-count=1", change,
                            object_dir=objects).decode("ascii").split()
             if not parents or any(not re.fullmatch(r"[a-f0-9]{40}", oid) for oid in parents):
                 raise HistoryError("Invalid or unavailable change commit.")
@@ -178,17 +183,23 @@ def construct_universe(repository: Path, plan: UniversePlan) -> UniverseResult:
                     version, incomplete_quality,
                     failure_kind="unsupported_operation",
                 )
-            patch = _git(shadow, "diff-tree", "--binary", "--full-index", "--no-renames",
+            patch = run(shadow, "diff-tree", "--binary", "--full-index", "--no-renames",
                          "--no-ext-diff", "--no-textconv", "-r", "-p", "--no-commit-id", *diff_base,
                          object_dir=objects)
             if patch:
                 patch_file = shadow / "universe.patch"
                 patch_file.write_bytes(patch)
                 try:
-                    _git(shadow, "apply", "--cached", "--3way", "--", str(patch_file),
+                    run(shadow, "apply", "--cached", "--3way", "--", str(patch_file),
                          object_dir=objects)
                 except HistoryError:
-                    unmerged = _git(shadow, "ls-files", "--unmerged", "-z", object_dir=objects)
+                    if time.monotonic() >= deadline:
+                        return UniverseResult(
+                            plan.identity, plan, "failed", None, None, index,
+                            "Construction time budget exceeded.", version, incomplete_quality,
+                            failure_kind="budget_exceeded",
+                        )
+                    unmerged = run(shadow, "ls-files", "--unmerged", "-z", object_dir=objects)
                     conflicts = _conflict_entries(unmerged)
                     status = "conflict" if conflicts else "failed"
                     return UniverseResult(
@@ -197,10 +208,10 @@ def construct_universe(repository: Path, plan: UniversePlan) -> UniverseResult:
                         conflicts=conflicts,
                         failure_kind="index_conflict" if conflicts else "apply_failure_unknown",
                     )
-            tree = _oid(_git(shadow, "write-tree", object_dir=objects))
-            current = _oid(_git(shadow, "commit-tree", tree, "-p", current, "-m",
+            tree = _oid(run(shadow, "write-tree", object_dir=objects))
+            current = _oid(run(shadow, "commit-tree", tree, "-p", current, "-m",
                                 f"Replay {change}", object_dir=objects, synthetic=True))
-        tree = _oid(_git(shadow, "rev-parse", "--verify", "--end-of-options",
+        tree = _oid(run(shadow, "rev-parse", "--verify", "--end-of-options",
                          f"{current}^{{tree}}", object_dir=objects))
         quality = ("UNAVAILABLE_REFERENCE" if reference_tree is None else
                    "EXACT_TREE_MATCH" if tree == reference_tree else
