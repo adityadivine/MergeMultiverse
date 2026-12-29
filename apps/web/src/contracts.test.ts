@@ -78,5 +78,12 @@ describe('mixed-operation universe plan contract', () => {
     expect(validate({...planV2Example, version:'1'})).toBe(false);
     expect(validate({...planV2Example, operations:[{kind:'apply_patch'}]})).toBe(false);
     expect(validate({...planV2Example, operations:[{kind:'apply_patch', patch_base64:'!'}]})).toBe(false);
+    const patch = planV2Example.operations[1];
+    const pull_request = {provider:'github', verification:'user_asserted', owner:'example',
+      repository:'repo', number:1, base:'a'.repeat(40), head:'b'.repeat(40)};
+    const operation = {...patch, kind:'apply_pull_request_patch', pull_request};
+    expect(validate({...planV2Example, operations:[operation]})).toBe(true);
+    expect(validate({...planV2Example, operations:[{...operation,
+      pull_request:{...pull_request, verification:'verified'}}]})).toBe(false);
   });
 });

@@ -85,3 +85,13 @@ def test_shared_v2_plan_contract_matches_engine() -> None:
     assert not validator.is_valid({**example, "operations": [{"kind": "apply_patch"}]})
     assert not validator.is_valid({**example, "operations": [{"kind": "apply_patch",
                                                                "patch_base64": "!"}]})
+    patch = example["operations"][1]
+    source = {"provider": "github", "verification": "user_asserted", "owner": "example",
+              "repository": "repo", "number": 1, "base": "a" * 40, "head": "b" * 40}
+    operation = {**patch, "kind": "apply_pull_request_patch", "pull_request": source}
+    pr_example = {**example, "operations": [operation]}
+    assert validator.is_valid(pr_example)
+    parsed = load_universe_plan(json.dumps(pr_example).encode())
+    assert json.loads(parsed.canonical_bytes()) == pr_example
+    source["verification"] = "verified"
+    assert not validator.is_valid(pr_example)

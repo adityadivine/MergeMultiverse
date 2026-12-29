@@ -30,6 +30,27 @@
               "kind": {"const": "apply_patch"},
               "patch_base64": {"type": "string", "minLength": 4, "maxLength": 43692, "pattern": "^[A-Za-z0-9+/]*={0,2}$"}
             }
+          },
+          {
+            "type": "object", "additionalProperties": false,
+            "required": ["kind", "patch_base64", "pull_request"],
+            "properties": {
+              "kind": {"const": "apply_pull_request_patch"},
+              "patch_base64": {"type": "string", "minLength": 4, "maxLength": 43692, "pattern": "^[A-Za-z0-9+/]*={0,2}$"},
+              "pull_request": {
+                "type": "object", "additionalProperties": false,
+                "required": ["provider", "verification", "owner", "repository", "number", "base", "head"],
+                "properties": {
+                  "provider": {"const": "github"},
+                  "verification": {"const": "user_asserted"},
+                  "owner": {"type": "string", "minLength": 1, "maxLength": 39, "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,38}$"},
+                  "repository": {"type": "string", "minLength": 1, "maxLength": 100, "pattern": "^[A-Za-z0-9_.-]+$", "not": {"enum": [".", ".."]}},
+                  "number": {"type": "integer", "minimum": 1, "maximum": 2147483647},
+                  "base": {"$ref": "#/$defs/oid"},
+                  "head": {"$ref": "#/$defs/oid"}
+                }
+              }
+            }
           }
         ]
       }

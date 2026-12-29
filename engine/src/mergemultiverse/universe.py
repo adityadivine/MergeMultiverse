@@ -146,11 +146,39 @@ class UniversePlan:
 
 
 @dataclass(frozen=True)
+class PullRequestSource:
+    """Caller-supplied GitHub provenance; no remote identity has been verified."""
+
+    owner: str
+    repository: str
+    number: int
+    base: str
+    head: str
+    provider: str = field(default="github", init=False)
+    verification: str = field(default="user_asserted", init=False)
+
+    def __post_init__(self) -> None:
+        if (not isinstance(self.owner, str)
+                or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}", self.owner)
+                or not isinstance(self.repository, str)
+                or not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", self.repository)
+                or self.repository in {".", ".."}
+                or type(self.number) is not int or not 1 <= self.number <= 2**31 - 1
+                or not isinstance(self.base, str) or not re.fullmatch(r"[a-f0-9]{40}", self.base)
+                or not isinstance(self.head, str) or not re.fullmatch(r"[a-f0-9]{40}", self.head)):
+            raise HistoryError("Invalid pull request provenance.")
+
+
+@dataclass(frozen=True)
 class ApplyPatch:
     """An explicitly supplied patch; it is not a cherry-pick or merge."""
 
     content: bytes
-    kind: str = field(default="apply_patch", init=False)
+    pull_request: PullRequestSource | None = None
+
+    @property
+    def kind(self) -> str:
+        return "apply_pull_request_patch" if self.pull_request is not None else "apply_patch"
 
 
 @dataclass(frozen=True)
@@ -177,6 +205,10 @@ class UniversePlanV2:
                 if (not isinstance(operation.content, bytes)
                         or not 1 <= len(operation.content) <= 32768):
                     raise HistoryError("Patch size must be between 1 and 32768 bytes.")
+                if operation.pull_request is not None and not isinstance(
+                    operation.pull_request, PullRequestSource
+                ):
+                    raise HistoryError("Invalid pull request provenance.")
             else:
                 raise HistoryError("Unsupported universe plan operation.")
         if len(self.canonical_bytes()) > 65536:
@@ -192,6 +224,8 @@ class UniversePlanV2:
             else:
                 item = {"kind": op.kind,
                         "patch_base64": base64.b64encode(op.content).decode("ascii")}
+                if op.pull_request is not None:
+                    item["pull_request"] = asdict(op.pull_request)
             operations.append(item)
         data = {"version": self.version, "repository_id": self.repository_id, "base": self.base,
                 "reference": self.reference, "operations": operations, "policy": self.policy}
@@ -243,7 +277,11 @@ class UniversePlanV2:
                 if "mainline" in item and (type(parent) is not int or not 1 <= parent <= 1000):
                     raise HistoryError("Invalid universe plan mainline.")
                 operations.append(ApplyCommitDiff(item["commit"], parent))
-            elif (item.get("kind") == "apply_patch" and set(item) == {"kind", "patch_base64"}
+            elif ((item.get("kind") == "apply_patch"
+                   or item.get("kind") == "apply_pull_request_patch")
+                    and set(item) == ({"kind", "patch_base64", "pull_request"}
+                                     if item.get("kind") == "apply_pull_request_patch"
+                                     else {"kind", "patch_base64"})
                     and isinstance(item.get("patch_base64"), str)):
                 try:
                     encoded = item["patch_base64"].encode("ascii")
@@ -252,7 +290,18 @@ class UniversePlanV2:
                     raise HistoryError("Invalid patch encoding.") from exc
                 if base64.b64encode(decoded) != encoded:
                     raise HistoryError("Patch encoding must be canonical base64.")
-                operations.append(ApplyPatch(decoded))
+                source = None
+                if item["kind"] == "apply_pull_request_patch":
+                    raw_source = item["pull_request"]
+                    if (not isinstance(raw_source, dict) or set(raw_source) != {
+                            "provider", "verification", "owner", "repository", "number",
+                            "base", "head"} or raw_source["provider"] != "github"
+                            or raw_source["verification"] != "user_asserted"):
+                        raise HistoryError("Invalid pull request provenance.")
+                    source = PullRequestSource(raw_source["owner"], raw_source["repository"],
+                                               raw_source["number"], raw_source["base"],
+                                               raw_source["head"])
+                operations.append(ApplyPatch(decoded, source))
             else:
                 raise HistoryError("Invalid universe plan operation.")
         return cls(repo, base, tuple(operations), reference)

@@ -12,6 +12,7 @@ from mergemultiverse.history import HistoryError
 from mergemultiverse.universe import (
     ApplyCommitDiff,
     ApplyPatch,
+    PullRequestSource,
     UniversePlan,
     UniversePlanV2,
     construct_universe,
@@ -383,6 +384,14 @@ def test_supplied_patch_and_commit_diff_replay_in_one_plan(tmp_path: Path) -> No
     assert result.status == "constructed" and result.tree == expected_tree
     assert result.reference_quality == "EXACT_TREE_MATCH"
     assert construct_universe(tmp_path, plan) == result
+    source = PullRequestSource("example", "repository", 42, base, patch_commit)
+    pr_plan = UniversePlanV2(REPOSITORY_ID, base,
+                             (ApplyCommitDiff(change), ApplyPatch(patch, source)), reference)
+    assert load_universe_plan(pr_plan.canonical_bytes()) == pr_plan
+    assert pr_plan.identity != plan.identity
+    assert construct_universe(tmp_path, pr_plan).tree == expected_tree
+    assert json.loads(pr_plan.canonical_bytes())["operations"][1]["pull_request"][
+        "verification"] == "user_asserted"
     plan_file = tmp_path / "plan.json"
     plan_file.write_bytes(plan.canonical_bytes())
     cli = CliRunner().invoke(app, ["universe-build-plan", str(tmp_path), str(plan_file)])
@@ -412,6 +421,10 @@ def test_supplied_patch_validation_and_path_escape(tmp_path: Path) -> None:
     with pytest.raises(HistoryError, match="Duplicate"):
         load_universe_plan(plan.canonical_bytes().replace(b'"version":"2"',
                                                          b'"version":"2","version":"2"'))
+    with pytest.raises(HistoryError, match="provenance"):
+        PullRequestSource("bad/owner", "repository", 1, base, base)
+    with pytest.raises(HistoryError, match="provenance"):
+        PullRequestSource("owner", "repository", True, base, base)
 
 
 def test_conflict_index_parser_rejects_malformed_entries() -> None:

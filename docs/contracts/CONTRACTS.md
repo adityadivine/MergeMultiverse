@@ -63,3 +63,9 @@ policy. It does not assert authorship, repository membership, pull-request
 provenance, cherry-pick equivalence or merge reconstruction. Missing base blob
 objects, malformed patches and unsafe paths can cause failure or conflict;
 neither should be interpreted as a verified runtime result.
+
+An `apply_pull_request_patch` operation uses the same patch policy but records
+user-asserted GitHub owner, repository, PR number and pinned base/head IDs.
+Those fields and the patch bytes contribute to the plan identity. They are
+not verified against GitHub or proof that the patch came from that PR; this
+operation performs no network access. Names and patch contents can be private.

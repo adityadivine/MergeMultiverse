@@ -408,3 +408,14 @@ two CPUs and 128 processes. Manifest
 runner `84e8365373b0b05eebf0f7a9d0140e1b199123b8b7ad56ffd03e0c76509b6dae`.
 Hosted CI and the TypeScript v2 schema check remain pending. M03 full
 change-semantics work is not yet complete.
+
+Head 42893a2 passed Foundation 52472461473 and Planning 52472461504.
+Added a distinct user-supplied pull-request patch operation with bounded,
+caller-asserted GitHub owner/repository/PR number and base/head object IDs.
+The provenance is not verified online and is included in the plan identity;
+replay uses the same isolated patch policy. Offline Ruff, mypy and pytest passed
+(128 passed, 1 skipped) under the same image and limits; manifest
+`be60f8c8b75792d3d3b912d8a31a012dc114b89bb1f670c0355165bca579282a`,
+runner `5ac26e0c4fc7991034b93fd15c95123ebeed60f55bf34cd3cc159604db25eaeb`.
+Hosted verification of this batch remains pending. Actual merge reconstruction,
+additional change types and full hostile-input review remain incomplete.

@@ -26,7 +26,9 @@ index. Commit-keyed selection rejects repeated commits; operation-indexed
 selection permits an explicit parent for each occurrence. The two forms cannot
 be mixed, and applying multiple diffs does not reconstruct the merge operation.
 
-Patch bytes are embedded in the versioned plan and bound to its identity. Git
+Patch bytes are embedded in the versioned plan and bound to its identity. An
+optional GitHub PR source records caller-asserted owner, repository, PR number
+and pinned base/head, without claiming those details were verified. Git
 applies each patch to the isolated index under the same cached 3-way policy as
 commit diffs. A synthetic commit records the patch SHA-256 rather than a claimed
 historical commit identity. A patch may contain confidential text, and its source
