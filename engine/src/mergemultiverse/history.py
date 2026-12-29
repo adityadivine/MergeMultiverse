@@ -94,8 +94,13 @@ def _git(
     finally:
         if process.poll() is None:
             process.kill()
-        process.wait()
-        reader.join()
+        try:
+            process.wait(timeout=2)
+        except subprocess.TimeoutExpired as exc:
+            raise HistoryError("Git subprocess cleanup timed out.") from exc
+        reader.join(timeout=2)
+        if reader.is_alive():
+            raise HistoryError("Git output cleanup timed out.")
         if process.stdout is not None:
             process.stdout.close()
     if exceeded or code != 0:
