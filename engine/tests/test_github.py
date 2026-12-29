@@ -1,7 +1,10 @@
 import base64
+import io
 import json
 import os
 import subprocess
+import sys
+import urllib.request
 
 import pytest
 from typer.testing import CliRunner
@@ -75,3 +78,40 @@ def test_timeout_has_safe_error(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_real_fetch_process_reports_network_failure_offline() -> None:
     with pytest.raises(github.GitHubError, match="request failed"):
         github.public_repository("octocat", "Hello-World")
+
+
+@pytest.mark.parametrize("oversized", [False, True])
+def test_fetch_program_disables_redirects_and_bounds_body(
+    oversized: bool, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    class Response:
+        def __enter__(self) -> "Response":
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            pass
+
+        def read(self, maximum: int) -> bytes:
+            return b"x" * maximum if oversized else b"{}"
+
+    class Opener:
+        def open(self, request: urllib.request.Request, timeout: int) -> Response:
+            assert request.full_url == "https://api.github.com/repos/owner/repo"
+            assert timeout == 10
+            assert request.get_header("Authorization") is None
+            return Response()
+
+    def build(proxy: urllib.request.ProxyHandler, redirect: object) -> Opener:
+        assert proxy.proxies == {}
+        assert isinstance(redirect, urllib.request.HTTPRedirectHandler)
+        assert redirect.redirect_request(None, None, 302, "Found", {}, "https://invalid") is None
+        return Opener()
+
+    monkeypatch.setattr(urllib.request, "build_opener", build)
+    monkeypatch.setattr(sys, "stdin", io.StringIO('{"owner":"owner","name":"repo"}'))
+    exec(github._FETCH, {})  # Fixed first-party fetch program; the opener is a fixture.
+    result = json.loads(capsys.readouterr().out)
+    if oversized:
+        assert result == {"error": "oversized"}
+    else:
+        assert base64.b64decode(result["body"]) == b"{}"

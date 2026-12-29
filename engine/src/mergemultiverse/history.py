@@ -226,6 +226,8 @@ def inspect_history(
         match = re.match(r"git version (\d+)\.(\d+)", version_output)
         if match is None or tuple(map(int, match.groups())) < (2, 36):
             raise HistoryError("Git 2.36 or newer is required for safe fsmonitor handling.")
+        _git(shadow, "fsck", "--strict", "--full", "--no-reflogs", "--no-dangling",
+             "--no-progress", object_dir=objects)
         raw_head = _git(
             shadow, "rev-parse", "--verify", "--end-of-options",
             f"{revision}^{{commit}}", object_dir=objects,
@@ -277,6 +279,8 @@ def inspect_changes(repository: Path, commit: str, limit: int = 1000) -> ChangeS
         match = re.match(r"git version (\d+)\.(\d+)", version)
         if match is None or tuple(map(int, match.groups())) < (2, 36):
             raise HistoryError("Git 2.36 or newer is required for safe fsmonitor handling.")
+        _git(shadow, "fsck", "--strict", "--full", "--no-reflogs", "--no-dangling",
+             "--no-progress", object_dir=objects)
         if _git(shadow, "rev-parse", "--is-shallow-repository") == b"true\n":
             raise HistoryError("Change summaries are unavailable for shallow repositories.")
         row = _git(shadow, "rev-list", "--parents", "--max-count=1", commit,

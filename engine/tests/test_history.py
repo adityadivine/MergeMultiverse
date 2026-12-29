@@ -323,3 +323,22 @@ def test_change_summary_reports_rename_as_addition_and_deletion(tmp_path: Path) 
     }
     assert summary.rename_detection == "not_performed"
     assert not summary.truncated
+
+
+def test_corrupt_git_object_is_rejected(tmp_path: Path) -> None:
+    git(tmp_path, "init")
+    git(tmp_path, "config", "user.name", "Fixture")
+    git(tmp_path, "config", "user.email", "fixture@example.invalid")
+    file = tmp_path / "file.txt"
+    file.write_text("first", encoding="utf-8")
+    git(tmp_path, "add", "file.txt")
+    git(tmp_path, "commit", "-m", "first")
+    head = git(tmp_path, "rev-parse", "HEAD")
+    blob = git(tmp_path, "rev-parse", "HEAD:file.txt")
+    objects = tmp_path / ".git" / "objects"
+    commit_file = objects / head[:2] / head[2:]
+    blob_file = objects / blob[:2] / blob[2:]
+    commit_file.chmod(0o644)
+    commit_file.write_bytes(blob_file.read_bytes())
+    with pytest.raises(HistoryError):
+        inspect_history(tmp_path)
