@@ -24,7 +24,7 @@ def reconstruct_unsigned_commit(sha: str, payload: dict[str, object]) -> bytes:
         raise GitHubError("Invalid commit tree.")
     if not isinstance(parents, list) or len(parents) > 128:
         raise GitHubError("Invalid commit parents.")
-    if not isinstance(message, str) or len(message.encode("utf-8")) > 8192:
+    if not isinstance(message, str) or len(message.encode()) > 8192:
         raise GitHubError("Invalid or oversized commit message.")
     verification = payload.get("verification")
     if isinstance(verification, dict) and verification.get("signature"):
@@ -74,7 +74,7 @@ def reconstruct_unsigned_commit(sha: str, payload: dict[str, object]) -> bytes:
                 raw = (
                     f"{prefix}author {author} {at} {ao}\n"
                     f"committer {committer} {ct} {co}\n\n{msg}"
-                ).encode("utf-8")
+                ).encode()
                 remaining -= len(raw)
                 if remaining < 0:
                     raise GitHubError("Commit reconstruction budget exhausted.")
