@@ -696,3 +696,27 @@ def test_snapshot_reopens_from_cache(tmp_path, monkeypatch):
     with ObjectCache(path) as cache:
         second = github.acquire_verified_snapshot("owner", "repo", tree_oid, cache=cache)
     assert first == second
+
+
+def test_cached_snapshot_respects_object_budget(tmp_path, monkeypatch):
+    from mergemultiverse.object_cache import ObjectCache, object_id
+
+    entries = []
+    with ObjectCache(tmp_path / "objects.sqlite3") as cache:
+        for index in range(32):
+            data = str(index).encode()
+            oid = object_id("blob", data)
+            cache.put("blob", oid, data)
+            entries.append(f"100644 file{index:02d}\\0".encode().replace(b"\\0", b"\0")
+                           + bytes.fromhex(oid))
+        raw = b"".join(entries)
+        root = object_id("tree", raw)
+        cache.put("tree", root, raw)
+
+        def unexpected_fetch(*args):
+            pytest.fail("Cached objects must not trigger remote requests")
+
+        monkeypatch.setattr(github, "public_verified_tree", unexpected_fetch)
+        monkeypatch.setattr(github, "public_verified_blob", unexpected_fetch)
+        with pytest.raises(github.GitHubError, match="budget exceeded"):
+            github.acquire_verified_snapshot("owner", "repo", root, cache=cache)
