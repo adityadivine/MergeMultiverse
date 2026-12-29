@@ -123,3 +123,16 @@ def github_pulls(owner: str, name: str, sha: str, authenticated: bool = False) -
         typer.echo(f"GitHub pull request associations unavailable: {exc}", err=True)
         raise typer.Exit(1) from exc
     typer.echo(json.dumps(asdict(result)))
+
+
+@app.command("github-commit-tree")
+def github_commit_tree(owner: str, name: str, sha: str, authenticated: bool = False) -> None:
+    """Inspect pinned GitHub commit and tree identities."""
+    from mergemultiverse.github import GitHubError, public_commit_tree
+
+    try:
+        result = public_commit_tree(owner, name, sha, _github_token(authenticated))
+    except GitHubError as exc:
+        typer.echo(f"GitHub commit metadata unavailable: {exc}", err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(json.dumps(asdict(result)))
