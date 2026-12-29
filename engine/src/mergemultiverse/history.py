@@ -104,7 +104,7 @@ def _git(
 
 
 @contextmanager
-def _isolated_metadata(root: Path) -> Iterator[tuple[Path, Path]]:
+def _isolated_metadata(root: Path, *, deadline: float | None = None) -> Iterator[tuple[Path, Path]]:
     """Copy bounded Git objects and refs with descriptor-relative no-follow opens.
 
     This intentionally fails closed on platforms without the required POSIX APIs.
@@ -120,7 +120,9 @@ def _isolated_metadata(root: Path) -> Iterator[tuple[Path, Path]]:
         raise HistoryError("Temporary directory must be outside the source repository.")
     directory_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
     file_flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
-    deadline = time.monotonic() + 30
+    snapshot_deadline = time.monotonic() + 30
+    if deadline is not None:
+        snapshot_deadline = min(snapshot_deadline, deadline)
     count = 0
     total = 0
     object_limit = 256 * 1024 * 1024
@@ -135,7 +137,7 @@ def _isolated_metadata(root: Path) -> Iterator[tuple[Path, Path]]:
         return old != new
 
     def budget() -> None:
-        if count > 200000 or time.monotonic() > deadline:
+        if count > 200000 or time.monotonic() >= snapshot_deadline:
             raise HistoryError("Git snapshot inspection limit exceeded.")
 
     def copy_file(parent: int, name: str, target: Path, *, metadata: bool) -> None:
@@ -159,6 +161,7 @@ def _isolated_metadata(root: Path) -> Iterator[tuple[Path, Path]]:
                         raise HistoryError("Git snapshot size limit exceeded.")
                     budget()
                     output.write(chunk)
+                    budget()
             if changed(before, os.fstat(descriptor)):
                 raise HistoryError("Git metadata changed during snapshot.")
         finally:
@@ -204,7 +207,8 @@ def _isolated_metadata(root: Path) -> Iterator[tuple[Path, Path]]:
             stack.callback(os.close, source)
             source_device = os.fstat(source).st_dev
             shadow = Path(temporary)
-            _git(shadow, "init", "--bare", "--template=", ".")
+            budget()
+            _git(shadow, "init", "--bare", "--template=", ".", deadline=snapshot_deadline)
             # git init creates these paths; replace only in this private temporary directory.
             (shadow / "HEAD").unlink()
             copy_file(source, "HEAD", shadow / "HEAD", metadata=True)
@@ -223,6 +227,7 @@ def _isolated_metadata(root: Path) -> Iterator[tuple[Path, Path]]:
             objects = os.open("objects", directory_flags, dir_fd=source)
             stack.callback(os.close, objects)
             copy_tree(objects, shadow / "objects", metadata=False)
+            budget()
             yield shadow, shadow / "objects"
     except OSError as exc:
         raise HistoryError("Cannot safely snapshot Git metadata.") from exc
