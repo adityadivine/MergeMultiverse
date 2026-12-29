@@ -354,3 +354,29 @@ config are preserved in the fixture. Offline Ruff, mypy and pytest passed
 runner `779cd8833eda736ed68e3fb1c71041855788ecbd81a41b1f66e5ac8c050904fb`.
 Hosted verification of the strengthened tests remains pending. The fixture does
 not establish security for untrusted or concurrently modified repositories.
+
+## M03 acceptance review
+
+The PLAN.md M03 gate requires deterministic synthetic universes, recorded
+conflicts and explicit merge semantics. The supported commit-diff path now has
+canonical plans and change descriptions, a portable result, deterministic
+synthetic commits, root and ordered commit replay, explicit per-operation merge
+parents, reference-tree qualification, conflict stages, cooperative
+cancellation and an opt-in pack. Synthetic Git tests exercise both orders of
+independent changes, stable plans and commits, conflicting changes, reference
+match and mismatch, both merge parents, repeated merge selections, source
+worktree/config preservation and pack restoration. The latest isolated snapshot
+passed Ruff, mypy and 125 tests with one skip as recorded above. The milestone
+head 21505ea passed Foundation 52469725793 and Planning 52469725628. This
+acceptance note is documentation-only and its exact-head checks remain pending.
+
+This gate does not mean all product operations exist. PR patch and arbitrary
+patch ingestion, cherry-pick-equivalent replay, actual merge reconstruction,
+revert and branch transplantation are not implemented; they remain product
+requirements, with counterfactual interventions explicitly in M11. Replay
+currently supports only POSIX systems with the required no-follow APIs, rejects
+shallow repositories and trusts the caller's repository UUID. Source snapshots
+are not globally atomic; do not use with untrusted or concurrently modified
+repositories or untrusted pack-parent directories. A hard aggregate replay
+disk quota and comprehensive hostile-repository audit remain release work.
+The result is evidence of tree construction, not build or runtime behavior.
