@@ -720,3 +720,33 @@ def test_cached_snapshot_respects_object_budget(tmp_path, monkeypatch):
         monkeypatch.setattr(github, "public_verified_blob", unexpected_fetch)
         with pytest.raises(github.GitHubError, match="budget exceeded"):
             github.acquire_verified_snapshot("owner", "repo", root, cache=cache)
+
+
+def test_snapshot_cli_cache(tmp_path, monkeypatch):
+    from mergemultiverse.object_cache import ObjectCache, object_id
+
+    data = b"private cached payload"
+    oid = object_id("blob", data)
+    raw = b"100644 file.txt\0" + bytes.fromhex(oid)
+    root = object_id("tree", raw)
+    path = tmp_path / "objects.sqlite3"
+    with ObjectCache(path) as cache:
+        cache.put("blob", oid, data)
+        cache.put("tree", root, raw)
+
+    def unexpected_fetch(*args):
+        pytest.fail("CLI cache hit must not fetch remote objects")
+
+    monkeypatch.setattr(github, "public_verified_tree", unexpected_fetch)
+    monkeypatch.setattr(github, "public_verified_blob", unexpected_fetch)
+    result = CliRunner().invoke(
+        app, ["github-snapshot", "owner", "repo", root, "--cache", str(path)],
+    )
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.output)
+    assert payload["root_tree"] == root
+    assert payload["tree_count"] == 1
+    assert payload["blob_count"] == 1
+    assert payload["total_blob_bytes"] == len(data)
+    assert payload["commit_ancestry_acquired"] is False
+    assert data.decode() not in result.output
