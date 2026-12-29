@@ -540,3 +540,51 @@ def test_verified_tree_checks_canonical_order(monkeypatch: pytest.MonkeyPatch) -
     payload["tree"][1]["sha"] = "d" * 40
     with pytest.raises(github.GitHubError, match="hash mismatch"):
         github.public_verified_tree("owner", "repo", sha)
+
+
+def test_snapshot_deduplicates_and_excludes_gitlinks(monkeypatch: pytest.MonkeyPatch) -> None:
+    root, child, blob, external = (c * 40 for c in "abcd")
+    calls: list[str] = []
+
+    def tree(owner: str, name: str, sha: str) -> github.RemoteTree:
+        calls.append(sha)
+        entries = (
+            github.RemoteTreeEntry("child", "040000", "tree", child),
+            github.RemoteTreeEntry("other", "040000", "tree", child),
+            github.RemoteTreeEntry("file", "100644", "blob", blob),
+            github.RemoteTreeEntry("external", "160000", "commit", external),
+        ) if sha == root else (github.RemoteTreeEntry("file", "100644", "blob", blob),)
+        return github.RemoteTree(sha, entries, False, "", "")
+
+    def acquire(owner: str, name: str, sha: str) -> bytes:
+        calls.append(sha)
+        return b"data"
+
+    monkeypatch.setattr(github, "public_verified_tree", tree)
+    monkeypatch.setattr(github, "public_verified_blob", acquire)
+    result = github.acquire_verified_snapshot("owner", "repo", root)
+    assert result.root_tree == root
+    assert len(result.trees) == 2
+    assert result.blobs == ((blob, b"data"),)
+    assert result.total_blob_bytes == 4
+    assert calls == [root, blob, child]
+
+
+def test_snapshot_request_budget(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[str] = []
+
+    def tree(owner: str, name: str, sha: str) -> github.RemoteTree:
+        calls.append(sha)
+        entries = tuple(github.RemoteTreeEntry(str(i), "100644", "blob", f"{i:040x}")
+                        for i in range(40))
+        return github.RemoteTree(sha, entries, False, "", "")
+
+    def acquire(owner: str, name: str, sha: str) -> bytes:
+        calls.append(sha)
+        return b""
+
+    monkeypatch.setattr(github, "public_verified_tree", tree)
+    monkeypatch.setattr(github, "public_verified_blob", acquire)
+    with pytest.raises(github.GitHubError, match="budget exceeded"):
+        github.acquire_verified_snapshot("owner", "repo", "a" * 40)
+    assert len(calls) == 32
