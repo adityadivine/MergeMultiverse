@@ -454,3 +454,24 @@ def test_public_history_cache_is_bounded_and_expires(monkeypatch: pytest.MonkeyP
     cache.clear()
     cache.history("owner", "repo", sha)
     assert calls == [1, 1, 2, 1, 1]
+
+
+def test_remote_commit_tree_validates_identity(monkeypatch: pytest.MonkeyPatch) -> None:
+    sha = "a" * 40
+    tree = "b" * 40
+    parent = "c" * 40
+    payload = {"sha": sha, "tree": {"sha": tree}, "parents": [{"sha": parent}]}
+
+    def fetch(request: dict, token: str | None) -> bytes:
+        assert request["operation"] == "commit"
+        assert request["sha"] == sha
+        return envelope(payload)
+
+    monkeypatch.setattr(github, "_fetch", fetch)
+    result = CliRunner().invoke(app, ["github-commit-tree", "owner", "repo", sha])
+    assert result.exit_code == 0, result.output
+    data = json.loads(result.output)
+    assert data["tree"] == tree and data["parents"] == [parent]
+    payload["sha"] = parent
+    with pytest.raises(github.GitHubError, match="invalid Git commit"):
+        github.public_commit_tree("owner", "repo", sha)
