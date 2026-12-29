@@ -446,7 +446,9 @@ def test_temporary_directory_cannot_overlap_source(
         inspect_history(tmp_path)
 
 
-def test_expired_git_deadline_does_not_spawn(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_expired_git_deadline_does_not_spawn(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from mergemultiverse import history
 
     def unexpected_spawn(*args: object, **kwargs: object) -> None:

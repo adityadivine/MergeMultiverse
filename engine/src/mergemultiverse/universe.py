@@ -90,7 +90,9 @@ def _conflict_entries(raw: bytes) -> tuple[ConflictEntry, ...]:
             raise HistoryError("Non-UTF-8 conflict paths are unsupported.") from exc
         if len(decoded) > 4096 or any(part in {"", ".", ".."} for part in decoded.split("/")):
             raise HistoryError("Invalid conflict path.")
-        entries.append(ConflictEntry(decoded, int(stage), mode.decode("ascii"), oid.decode("ascii")))
+        entries.append(
+            ConflictEntry(decoded, int(stage), mode.decode("ascii"), oid.decode("ascii"))
+        )
     return tuple(sorted(entries, key=lambda entry: (entry.path, entry.stage)))
 
 

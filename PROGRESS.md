@@ -212,3 +212,6 @@ establishes tree identity only. Existing source-preservation coverage does
 not establish full adversarial isolation.
 
 Next gate: exact-head CI on the synchronized branch, then change modelling.
+
+
+M03 PR #4 final head b964bc9 had Planning 52449363004 pass and Foundation 52449362966 fail on two Ruff E501 lines. Corrected both lines. Local offline container verification could not start because the Docker Desktop Linux engine pipe was absent. Hosted verification of the correction remains pending. M02 main merge is b22bdd1; do not treat earlier progress notes as current.
