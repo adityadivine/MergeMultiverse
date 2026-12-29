@@ -155,11 +155,12 @@ def test_old_git_is_rejected(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
 
     def fake_git(
         root: Path, *args: str, object_dir: Path | None = None,
-        synthetic: bool = False, deadline: float | None = None,
+        synthetic: bool = False, deadline: float | None = None, stdin_data: bytes | None = None,
     ) -> bytes:
         if args == ("--version",):
             return b"git version 2.35.1\n"
-        return actual(root, *args, object_dir=object_dir, synthetic=synthetic, deadline=deadline)
+        return actual(root, *args, object_dir=object_dir, synthetic=synthetic, deadline=deadline,
+                      stdin_data=stdin_data)
 
     monkeypatch.setattr(history, "_git", fake_git)
     with pytest.raises(HistoryError, match="2.36"):

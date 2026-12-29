@@ -137,8 +137,9 @@ def construct_universe(
     deadline = time.monotonic() + 120
 
     def run(root: Path, *args: str, object_dir: Path | None = None,
-            synthetic: bool = False) -> bytes:
-        return _git(root, *args, object_dir=object_dir, synthetic=synthetic, deadline=deadline)
+            synthetic: bool = False, stdin_data: bytes | None = None) -> bytes:
+        return _git(root, *args, object_dir=object_dir, synthetic=synthetic, deadline=deadline,
+                    stdin_data=stdin_data)
 
     with _isolated_metadata(root, deadline=deadline) as (shadow, objects):
         version = run(shadow, "--version").decode("ascii", errors="replace").strip()
@@ -228,9 +229,9 @@ def construct_universe(
         if quality == "RECONSTRUCTED_WITH_LIMITATIONS":
             limitation = "Selected reference tree differs. " + limitation
         if pack_path is not None:
-            # Pin the synthetic history only in the disposable repository.
-            run(shadow, "update-ref", "refs/heads/mm-universe", current, object_dir=objects)
-            pack = run(shadow, "pack-objects", "--all", "--stdout", object_dir=objects)
+            # Export only the constructed commit and its reachable objects, not other refs.
+            pack = run(shadow, "pack-objects", "--revs", "--stdout", object_dir=objects,
+                       stdin_data=(current + "\n").encode("ascii"))
             if not pack.startswith(b"PACK") or len(pack) < 32:
                 raise HistoryError("Invalid universe pack.")
             if hashlib.sha1(pack[:-20], usedforsecurity=False).digest() != pack[-20:]:

@@ -11,7 +11,8 @@ from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from tempfile import TemporaryDirectory, gettempdir
+from tempfile import TemporaryDirectory, TemporaryFile, gettempdir
+from typing import IO
 
 
 class HistoryError(Exception):
@@ -39,7 +40,7 @@ class History:
 
 def _git(
     root: Path, *args: str, object_dir: Path | None = None, synthetic: bool = False,
-    deadline: float | None = None,
+    deadline: float | None = None, stdin_data: bytes | None = None,
 ) -> bytes:
     timeout = 10.0 if deadline is None else min(10.0, deadline - time.monotonic())
     if timeout <= 0:
@@ -65,9 +66,20 @@ def _git(
     command = [executable, "--no-pager", "-c", "protocol.allow=never",
                "-c", "core.fsmonitor=false", "-c", "core.hooksPath=",
                "-C", str(root), *args]
+    if stdin_data is not None and len(stdin_data) > 1024:
+        raise HistoryError("Git input limit exceeded.")
     try:
-        process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                   env=env, stdin=subprocess.DEVNULL)
+        with ExitStack() as stack:
+            git_stdin: int | IO[bytes] = subprocess.DEVNULL
+            if stdin_data is not None:
+                input_file = stack.enter_context(TemporaryFile())
+                input_file.write(stdin_data)
+                input_file.seek(0)
+                git_stdin = input_file
+            process = subprocess.Popen(
+                command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                env=env, stdin=git_stdin,
+            )
     except OSError as exc:
         raise HistoryError("Git is unavailable.") from exc
     chunks: list[bytes] = []

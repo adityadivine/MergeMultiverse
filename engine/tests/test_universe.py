@@ -164,6 +164,31 @@ def test_root_change_replays_onto_empty_commit(tmp_path: Path) -> None:
     assert construct_universe(tmp_path, invalid).status == "unsupported"
 
 
+def test_pack_contains_constructed_history_but_not_unrelated_refs(tmp_path: Path) -> None:
+    repository = tmp_path / "source"
+    repository.mkdir()
+    base = init(repository)
+    git(repository, "checkout", "-b", "unrelated")
+    (repository / "private.txt").write_text("unrelated private content\n", encoding="utf-8")
+    git(repository, "add", "private.txt")
+    git(repository, "commit", "-m", "unrelated")
+    unrelated = git(repository, "rev-parse", "HEAD")
+    pack = tmp_path / "universe.pack"
+    result = construct_universe(repository, UniversePlan(REPOSITORY_ID, base, ()), pack_path=pack)
+    assert result.objects_persisted and result.commit == base
+
+    restored = tmp_path / "restored"
+    restored.mkdir()
+    git(restored, "init")
+    subprocess.run(["git", "-C", str(restored), "index-pack", "--stdin"],
+                   input=pack.read_bytes(), stdout=subprocess.DEVNULL,
+                   stderr=subprocess.DEVNULL, check=True)
+    assert git(restored, "rev-parse", f"{base}^{{tree}}") == result.tree
+    missing = subprocess.run(["git", "-C", str(restored), "cat-file", "-e", unrelated],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+    assert missing.returncode != 0
+
+
 def test_conflict_index_parser_rejects_malformed_entries() -> None:
     from mergemultiverse.universe import _conflict_entries
 

@@ -226,3 +226,9 @@ M03 head a73c7bf: Planning 52462139738 passed; Foundation 52462139931
 web and engine jobs passed. Engine pytest: 110 passed, 2 skipped; network-disabled
 regression: 111 passed, 1 skipped. Live anonymous snapshot step completed successfully.
 These results do not establish completion of outstanding M03 acceptance work.
+
+M03 exact PR head 9987a83 passed Planning 52462253574 and Foundation 52462253642.
+Review found pack export used `--all`, including unrelated refs. Changed the pack
+input to the constructed commit only and added a real Git pack import regression
+checking an unrelated branch is absent. Reachable base ancestry remains included
+and can contain private data. Hosted verification of this change is pending.
