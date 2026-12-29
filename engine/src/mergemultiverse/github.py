@@ -41,7 +41,9 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 try:
     request_data = json.load(sys.stdin)
     url = "https://api.github.com/repos/" + request_data["owner"] + "/" + request_data["name"]
-    if request_data.get("operation") == "history":
+    if request_data.get("operation") == "commit":
+        url += "/git/commits/" + request_data["sha"]
+    elif request_data.get("operation") == "history":
         url += "/commits?" + urllib.parse.urlencode({"sha": request_data["sha"],
             "per_page": request_data["limit"], "page": request_data["page"]})
     elif request_data.get("operation") == "pulls":
@@ -376,3 +378,46 @@ class PublicHistoryCache:
     def clear(self) -> None:
         """Discard all retained observations."""
         self._entries.clear()
+
+
+@dataclass(frozen=True)
+class PublicCommitTree:
+    commit: str
+    tree: str
+    parents: tuple[str, ...]
+    source_url: str
+    retrieved_at: str
+
+
+def public_commit_tree(
+    owner: str, name: str, sha: str, token: str | None = None,
+) -> PublicCommitTree:
+    """Resolve immutable Git object metadata without downloading or executing files."""
+    _validate_names(owner, name)
+    if not re.fullmatch(r"[a-f0-9]{40}", sha):
+        raise GitHubError("Select a full lowercase SHA-1 commit ID.")
+    response = _fetch({"operation": "commit", "owner": owner, "name": name, "sha": sha}, token)
+    data, _ = _decode_envelope(response)
+    try:
+        payload = json.loads(data)
+        if not isinstance(payload, dict) or payload.get("sha") != sha:
+            raise ValueError("Commit identity mismatch")
+        tree = payload.get("tree")
+        tree_id = tree.get("sha") if isinstance(tree, dict) else None
+        parents = payload.get("parents")
+        if not isinstance(tree_id, str) or not re.fullmatch(r"[a-f0-9]{40}", tree_id):
+            raise ValueError("Invalid tree")
+        if not isinstance(parents, list) or len(parents) > 1000:
+            raise ValueError("Invalid parents")
+        ids: list[str] = []
+        for parent in parents:
+            oid = parent.get("sha") if isinstance(parent, dict) else None
+            if not isinstance(oid, str) or not re.fullmatch(r"[a-f0-9]{40}", oid):
+                raise ValueError("Invalid parent")
+            ids.append(oid)
+    except (ValueError, TypeError, RecursionError) as exc:
+        raise GitHubError("GitHub returned invalid Git commit metadata.") from exc
+    url = f"https://api.github.com/repos/{owner}/{name}/git/commits/{sha}"
+    retrieved = datetime.now(UTC).isoformat()
+    _assert_no_token(token, sha, tree_id, *ids, url, retrieved)
+    return PublicCommitTree(sha, tree_id, tuple(ids), url, retrieved)
