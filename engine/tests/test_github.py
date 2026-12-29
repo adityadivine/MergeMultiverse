@@ -602,3 +602,25 @@ def test_snapshot_cli_does_not_print_blob_contents(monkeypatch: pytest.MonkeyPat
     assert data["total_blob_bytes"] == 15
     assert data["commit_ancestry_acquired"] is False
     assert data["gitlinks_acquired"] is False
+
+
+def test_remote_ancestry_tracks_merge_and_frontier(monkeypatch: pytest.MonkeyPatch) -> None:
+    head, left, right, root = (c * 40 for c in "abcd")
+    graph = {head: (left, right), left: (root,), right: (root,), root: ()}
+
+    def fetch(owner: str, name: str, sha: str) -> github.PublicCommitTree:
+        return github.PublicCommitTree(sha, "e" * 40, graph[sha], "", "")
+
+    monkeypatch.setattr(github, "public_commit_tree", fetch)
+    result = github.acquire_remote_ancestry("owner", "repo", head)
+    assert result.complete and not result.unresolved
+    assert tuple(c.commit for c in result.commits) == (head, left, right, root)
+
+    def chain(owner: str, name: str, sha: str) -> github.PublicCommitTree:
+        parent = f"{int(sha, 16) + 1:040x}"
+        return github.PublicCommitTree(sha, "e" * 40, (parent,), "", "")
+
+    monkeypatch.setattr(github, "public_commit_tree", chain)
+    result = github.acquire_remote_ancestry("owner", "repo", "0" * 40)
+    assert not result.complete and len(result.commits) == 32
+    assert result.unresolved == (f"{32:040x}",)
