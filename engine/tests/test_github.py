@@ -520,3 +520,23 @@ def test_verified_blob_rejects_corruption(monkeypatch: pytest.MonkeyPatch) -> No
             github.public_verified_blob("owner", "repo", sha)
         payload.clear()
         payload.update(original)
+
+
+def test_verified_tree_checks_canonical_order(monkeypatch: pytest.MonkeyPatch) -> None:
+    raw = b"100644 a.txt\0" + bytes.fromhex("b" * 40)
+    raw += b"40000 a\0" + bytes.fromhex("c" * 40)
+    sha = hashlib.sha1(f"tree {len(raw)}\0".encode() + raw,
+                       usedforsecurity=False).hexdigest()
+    payload = {"sha": sha, "truncated": False, "tree": [
+        {"path": "a", "mode": "040000", "type": "tree", "sha": "c" * 40},
+        {"path": "a.txt", "mode": "100644", "type": "blob", "sha": "b" * 40},
+    ]}
+    monkeypatch.setattr(github, "_fetch", lambda request, token=None: envelope(payload))
+    assert github.public_verified_tree("owner", "repo", sha).oid == sha
+    payload["truncated"] = True
+    with pytest.raises(github.GitHubError, match="truncated"):
+        github.public_verified_tree("owner", "repo", sha)
+    payload["truncated"] = False
+    payload["tree"][1]["sha"] = "d" * 40
+    with pytest.raises(github.GitHubError, match="hash mismatch"):
+        github.public_verified_tree("owner", "repo", sha)
