@@ -478,3 +478,13 @@ def test_git_wait_uses_remaining_deadline(tmp_path: Path, monkeypatch: pytest.Mo
     monkeypatch.setattr(history.subprocess, "Popen", tracked_spawn)
     history._git(tmp_path, "--version", deadline=history.time.monotonic() + 5)
     assert timeouts and 0 < timeouts[0] <= 5
+    assert timeouts[-1] == 2
+
+
+def test_expired_snapshot_deadline(tmp_path: Path) -> None:
+    from mergemultiverse import history
+
+    git(tmp_path, "init")
+    with pytest.raises(HistoryError, match="snapshot inspection limit"):
+        with history._isolated_metadata(tmp_path, deadline=history.time.monotonic() - 1):
+            pytest.fail("Expired snapshot must not yield a repository.")
