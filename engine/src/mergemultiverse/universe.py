@@ -64,6 +64,36 @@ class UniversePlan:
 
 
 @dataclass(frozen=True)
+class ConflictEntry:
+    path: str
+    stage: int
+    mode: str
+    oid: str
+
+
+def _conflict_entries(raw: bytes) -> tuple[ConflictEntry, ...]:
+    if not raw:
+        return ()
+    if not raw.endswith(b"\0"):
+        raise HistoryError("Invalid conflict index output.")
+    entries = []
+    for record in raw[:-1].split(b"\0"):
+        metadata, separator, path = record.partition(b"\t")
+        match = re.fullmatch(rb"(100644|100755|120000|160000) ([a-f0-9]{40}) ([123])", metadata)
+        if not separator or not path or match is None:
+            raise HistoryError("Invalid conflict index entry.")
+        mode, oid, stage = match.groups()
+        try:
+            decoded = path.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise HistoryError("Non-UTF-8 conflict paths are unsupported.") from exc
+        if len(decoded) > 4096 or any(part in {"", ".", ".."} for part in decoded.split("/")):
+            raise HistoryError("Invalid conflict path.")
+        entries.append(ConflictEntry(decoded, int(stage), mode.decode("ascii"), oid.decode("ascii")))
+    return tuple(sorted(entries, key=lambda entry: (entry.path, entry.stage)))
+
+
+@dataclass(frozen=True)
 class UniverseResult:
     plan_id: str
     plan: UniversePlan
@@ -75,6 +105,7 @@ class UniverseResult:
     git_version: str
     reference_quality: str = "UNAVAILABLE_REFERENCE"
     objects_persisted: bool = False
+    conflicts: tuple[ConflictEntry, ...] = ()
 
 
 def _oid(raw: bytes) -> str:
@@ -155,10 +186,12 @@ def construct_universe(repository: Path, plan: UniversePlan) -> UniverseResult:
                          object_dir=objects)
                 except HistoryError:
                     unmerged = _git(shadow, "ls-files", "--unmerged", "-z", object_dir=objects)
-                    status = "conflict" if unmerged else "failed"
+                    conflicts = _conflict_entries(unmerged)
+                    status = "conflict" if conflicts else "failed"
                     return UniverseResult(
                         plan.identity, plan, status, None, None, index,
                         "Commit diff could not be applied.", version, incomplete_quality,
+                        conflicts=conflicts,
                     )
             tree = _oid(_git(shadow, "write-tree", object_dir=objects))
             current = _oid(_git(shadow, "commit-tree", tree, "-p", current, "-m",
