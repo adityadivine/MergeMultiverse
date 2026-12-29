@@ -1,0 +1,17 @@
+{
+  "version": "1",
+  "change_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "repository_id": "f6e2e1c4-93ba-4591-81ca-35c5594beabd",
+  "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "parents": ["cccccccccccccccccccccccccccccccccccccccc"],
+  "base": "cccccccccccccccccccccccccccccccccccccccc",
+  "target": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "mainline": null,
+  "kind": "apply_commit_diff",
+  "patch_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+  "affected_paths": ["src/example.txt"],
+  "paths_truncated": false,
+  "provenance": "isolated_local_git_snapshot",
+  "git_version": "git version 2.39.5",
+  "limitations": ["Synthetic example; not a verified repository or change."]
+}

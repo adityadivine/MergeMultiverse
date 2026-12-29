@@ -33,3 +33,9 @@ The local `universe-build-plan` command accepts at most 65,536 bytes of v1
 JSON, rejects duplicate and unknown fields, and checks engine-specific plan
 semantics before construction. Schema validation cannot establish that a
 repository UUID corresponds to the selected local repository.
+
+`change-description-v1.json` describes the structural output of
+`change-describe`. Its example is synthetic. Structural validation does not
+verify the change digest, selected parent, path safety, repository identity or
+Git object existence; consumers need semantic checks before trusting imported
+descriptions. It is not yet a complete portable change or investigation model.

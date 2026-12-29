@@ -6,6 +6,8 @@ import example from '../../../packages/contracts/examples/capabilities-v1.json';
 import planSchema from '../../../packages/contracts/schemas/universe-plan-v1.json';
 import planExample from '../../../packages/contracts/examples/universe-plan-v1.json';
 import planVector from '../../../packages/contracts/examples/universe-plan-v1-vector.json';
+import changeSchema from '../../../packages/contracts/schemas/change-description-v1.json';
+import changeExample from '../../../packages/contracts/examples/change-description-v1.json';
 
 describe('capabilities contract', () => {
   it('accepts the shared example and rejects invalid versions and duplicate capabilities', () => {
@@ -42,5 +44,15 @@ describe('universe plan contract', () => {
     const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(canonical));
     const hex = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
     expect(hex).toBe(planVector.sha256);
+  });
+});
+
+describe('change description contract', () => {
+  it('validates the shared example and rejects invalid or oversized data', () => {
+    const validate = new Ajv2020({strict:true}).compile(changeSchema);
+    expect(validate(changeExample)).toBe(true);
+    expect(validate({...changeExample, version:'2'})).toBe(false);
+    expect(validate({...changeExample, patch_sha256:'a'.repeat(63)})).toBe(false);
+    expect(validate({...changeExample, affected_paths:Array(1001).fill('a')})).toBe(false);
   });
 });

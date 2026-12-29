@@ -1,9 +1,11 @@
 import hashlib
 import json
 import subprocess
+from dataclasses import asdict
 from pathlib import Path
 
 import pytest
+from jsonschema import Draft202012Validator
 from typer.testing import CliRunner
 
 from mergemultiverse.change import describe_change
@@ -28,6 +30,10 @@ def test_change_provenance_tracks_exact_selected_diff(tmp_path: Path) -> None:
     root = git(tmp_path, "rev-parse", "HEAD").decode().strip()
     branch = git(tmp_path, "branch", "--show-current").decode().strip()
     root_info = describe_change(tmp_path, IDENTITY, root)
+    schema_path = (Path(__file__).resolve().parents[2] / "packages" / "contracts" / "schemas"
+                   / "change-description-v1.json")
+    schema = json.loads(schema_path.read_text(encoding="utf-8"))
+    assert Draft202012Validator(schema).is_valid(json.loads(json.dumps(asdict(root_info))))
     assert root_info.git_version.startswith("git version ")
     assert root_info.parents == () and root_info.base is None
     assert root_info.affected_paths == ("base.txt", "other.txt")

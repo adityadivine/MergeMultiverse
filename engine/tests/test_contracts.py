@@ -48,3 +48,14 @@ def test_universe_plan_contract_matches_engine_encoding() -> None:
     assert not validator.is_valid({**example, "base": "A" * 40})
     assert not validator.is_valid({**example, "operations": [{**operations[0], "mainline": 0}]})
     assert not validator.is_valid({**example, "operations": operations * 16})
+
+
+def test_shared_change_description_contract() -> None:
+    schema = json.loads((ROOT / "schemas/change-description-v1.json").read_text(encoding="utf-8"))
+    example = json.loads((ROOT / "examples/change-description-v1.json").read_text(encoding="utf-8"))
+    Draft202012Validator.check_schema(schema)
+    validator = Draft202012Validator(schema)
+    assert validator.is_valid(example)
+    assert not validator.is_valid({**example, "version": "2"})
+    assert not validator.is_valid({**example, "patch_sha256": "a" * 63})
+    assert not validator.is_valid({**example, "affected_paths": ["a"] * 1001})

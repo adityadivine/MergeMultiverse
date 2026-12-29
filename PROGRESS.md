@@ -298,3 +298,13 @@ recorded image and limits. Manifest
 runner `8bc7ac6cb04caf47fa9a119b2940f808d6553df601e9b7d48906da57e0e7894a`.
 Hosted CI pending. Other change types, cross-runtime change contracts and broad
 hostile-repository security verification remain open.
+
+Head 38b35a2 passed Foundation 52467106760 and Planning 52467106766.
+Added a versioned structural schema for commit-diff descriptions, a synthetic
+example and Python/TypeScript checks, including validation of actual generated
+Git output. Structural validation does not prove provenance or safe paths.
+Offline isolated Ruff, mypy and pytest passed (117 passed, 1 skipped), under the
+previously recorded image and limits. Manifest
+`e7a5ea758afaebaa4c83b25b27e7e52e60a4c6a44b65abb6082ba43abb1ade1e`,
+runner `56e0255dcbcbdc4b40e0cfb1419b30be7a893353d4fd51716b4a293177106200`.
+The TypeScript check and latest head require hosted CI.

@@ -5,7 +5,7 @@ import hashlib
 import json
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from mergemultiverse.history import HistoryError, _git, _isolated_metadata
@@ -28,6 +28,7 @@ class ChangeDescription:
     provenance: str
     git_version: str
     limitations: tuple[str, ...]
+    version: str = field(default="1", init=False)
 
 
 def describe_change(
