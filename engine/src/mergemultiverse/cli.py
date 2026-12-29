@@ -110,3 +110,16 @@ def github_default(owner: str, name: str, authenticated: bool = False) -> None:
         typer.echo(f"GitHub default branch unavailable: {exc}", err=True)
         raise typer.Exit(1) from exc
     typer.echo(json.dumps(asdict(result)))
+
+
+@app.command("github-pulls")
+def github_pulls(owner: str, name: str, sha: str, authenticated: bool = False) -> None:
+    """Look up GitHub pull request associations for a commit."""
+    from mergemultiverse.github import GitHubError, commit_pull_requests
+
+    try:
+        result = commit_pull_requests(owner, name, sha, _github_token(authenticated))
+    except GitHubError as exc:
+        typer.echo(f"GitHub pull request associations unavailable: {exc}", err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(json.dumps(asdict(result)))

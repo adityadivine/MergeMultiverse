@@ -411,3 +411,17 @@ def test_token_matching_exported_history_is_rejected(
     with pytest.raises(github.GitHubError, match="sensitive") as error:
         github.public_history("owner", "repo", token, token=token)
     assert token not in str(error.value)
+
+
+def test_commit_pull_association_preserves_provenance(monkeypatch: pytest.MonkeyPatch) -> None:
+    sha = "b" * 40
+    payload = [{"number": 7, "base": {"repo": {"full_name": "example/project"}}}]
+    monkeypatch.setattr(github, "_fetch", lambda request, token: envelope(payload))
+    output = CliRunner().invoke(app, ["github-pulls", "Example", "Project", sha])
+    assert output.exit_code == 0, output.output
+    data = json.loads(output.output)
+    assert data["numbers"] == [7]
+    assert data["source_url"].endswith(f"/commits/{sha}/pulls?per_page=30")
+    payload[0]["base"]["repo"]["full_name"] = "different/project"
+    with pytest.raises(github.GitHubError, match="invalid pull request"):
+        github.commit_pull_requests("Example", "Project", sha)

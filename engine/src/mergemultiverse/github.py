@@ -43,6 +43,8 @@ try:
     if request_data.get("operation") == "history":
         url += "/commits?" + urllib.parse.urlencode({"sha": request_data["sha"],
             "per_page": request_data["limit"], "page": request_data["page"]})
+    elif request_data.get("operation") == "pulls":
+        url += "/commits/" + request_data["sha"] + "/pulls?per_page=30"
     elif request_data.get("operation") == "resolve":
         url += "/commits/" + urllib.parse.quote(request_data["ref"], safe="")
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
@@ -288,3 +290,44 @@ def public_default_commit(
     _assert_no_token(token, result.branch, result.commit, result.source_url,
                      result.metadata_retrieved_at, result.retrieved_at)
     return result
+
+@dataclass(frozen=True)
+class CommitPullRequests:
+    commit: str
+    numbers: tuple[int, ...]
+    may_have_more: bool
+    source_url: str
+    retrieved_at: str
+
+
+def commit_pull_requests(
+    owner: str, name: str, sha: str, token: str | None = None,
+) -> CommitPullRequests:
+    """Return GitHub's first page of pull request associations for a pinned commit."""
+    _validate_names(owner, name)
+    if not re.fullmatch(r"[a-f0-9]{40}", sha):
+        raise GitHubError("Select a full lowercase SHA-1 commit ID.")
+    response = _fetch({"operation": "pulls", "owner": owner, "name": name, "sha": sha}, token)
+    data, has_next = _decode_envelope(response)
+    try:
+        payload = json.loads(data)
+        if not isinstance(payload, list) or len(payload) > 30:
+            raise ValueError("Invalid association page")
+        numbers: set[int] = set()
+        for item in payload:
+            number = item.get("number") if isinstance(item, dict) else None
+            base = item.get("base") if isinstance(item, dict) else None
+            repo = base.get("repo") if isinstance(base, dict) else None
+            identity = repo.get("full_name") if isinstance(repo, dict) else None
+            if (type(number) is not int or not 1 <= number <= 2**31 - 1
+                    or not isinstance(identity, str)
+                    or identity.casefold() != f"{owner}/{name}".casefold()):
+                raise ValueError("Invalid pull request association")
+            numbers.add(number)
+    except (ValueError, TypeError, RecursionError) as exc:
+        raise GitHubError("GitHub returned invalid pull request associations.") from exc
+    url = f"https://api.github.com/repos/{owner}/{name}/commits/{sha}/pulls?per_page=30"
+    retrieved = datetime.now(UTC).isoformat()
+    _assert_no_token(token, sha, url, retrieved)
+    return CommitPullRequests(sha, tuple(sorted(numbers)), has_next or len(payload) == 30,
+                              url, retrieved)
