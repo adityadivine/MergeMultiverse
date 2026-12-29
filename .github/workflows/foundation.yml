@@ -35,3 +35,8 @@ jobs:
           MM_LIVE_GITHUB_TEST: "1"
         run: uv run --locked pytest -q tests/test_github.py -k live_public_snapshot_integrity
         timeout-minutes: 3
+      - name: Network-disabled engine regression tests
+        timeout-minutes: 5
+        run: |
+          sudo unshare --net -- sh -c 'test "$(ls /sys/class/net)" = lo'
+          sudo unshare --net -- runuser -u "$(id -un)" -- env MM_OFFLINE_NETWORK_TEST=1 "$PWD/.venv/bin/python" -m pytest -q
