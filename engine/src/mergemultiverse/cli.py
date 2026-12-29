@@ -40,12 +40,14 @@ def show_history(
 
 
 @app.command("changes")
-def show_changes(repository: Path, commit: str, limit: int = 1000) -> None:
+def show_changes(
+    repository: Path, commit: str, limit: int = 1000, detect_renames: bool = False,
+) -> None:
     """Summarize files changed by one non-merge commit as JSON."""
     from mergemultiverse.history import HistoryError, inspect_changes
 
     try:
-        result = inspect_changes(repository, commit, limit)
+        result = inspect_changes(repository, commit, limit, detect_renames)
     except HistoryError as exc:
         typer.echo(f"Changes unavailable: {exc}", err=True)
         raise typer.Exit(1) from exc

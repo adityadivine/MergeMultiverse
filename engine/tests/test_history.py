@@ -323,6 +323,16 @@ def test_change_summary_reports_rename_as_addition_and_deletion(tmp_path: Path) 
     }
     assert summary.rename_detection == "not_performed"
     assert not summary.truncated
+    detected = inspect_changes(tmp_path, summary.commit, detect_renames=True)
+    assert detected.rename_detection == "performed"
+    assert len(detected.files) == 1
+    assert (detected.files[0].status, detected.files[0].previous_path,
+            detected.files[0].path, detected.files[0].similarity) == (
+                "R", "old name", "new name", 100
+            )
+    cli = CliRunner().invoke(app, ["changes", str(tmp_path), summary.commit, "--detect-renames"])
+    assert cli.exit_code == 0, cli.output
+    assert json.loads(cli.output)["rename_detection"] == "performed"
 
 
 def test_corrupt_git_object_is_rejected(tmp_path: Path) -> None:
@@ -342,3 +352,21 @@ def test_corrupt_git_object_is_rejected(tmp_path: Path) -> None:
     commit_file.write_bytes(blob_file.read_bytes())
     with pytest.raises(HistoryError):
         inspect_history(tmp_path)
+
+
+def test_rename_detection_reports_budget_skip(tmp_path: Path) -> None:
+    git(tmp_path, "init")
+    git(tmp_path, "config", "user.name", "Fixture")
+    git(tmp_path, "config", "user.email", "fixture@example.invalid")
+    for number in range(101):
+        (tmp_path / f"old-{number}").write_text("data", encoding="utf-8")
+    git(tmp_path, "add", "--all")
+    git(tmp_path, "commit", "-m", "add")
+    for number in range(101):
+        (tmp_path / f"old-{number}").rename(tmp_path / f"new-{number}")
+    git(tmp_path, "add", "--all")
+    git(tmp_path, "commit", "-m", "move")
+    result = inspect_changes(tmp_path, git(tmp_path, "rev-parse", "HEAD"), detect_renames=True)
+    assert result.rename_detection == "skipped_budget"
+    assert len(result.files) == 202
+    assert {item.status for item in result.files} == {"A", "D"}

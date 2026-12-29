@@ -115,3 +115,12 @@ def test_fetch_program_disables_redirects_and_bounds_body(
         assert result == {"error": "oversized"}
     else:
         assert base64.b64decode(result["body"]) == b"{}"
+
+
+def test_recorded_public_api_fields_are_accepted() -> None:
+    # Selected fields from the public octocat/Hello-World API response, 2026-12-28.
+    payload = {"id": 1296269, "full_name": "octocat/Hello-World",
+               "default_branch": "master", "archived": False}
+    result = github._decode_response("octocat", "Hello-World", envelope(payload))
+    assert result.github_id == 1296269
+    assert result.default_branch == "master"

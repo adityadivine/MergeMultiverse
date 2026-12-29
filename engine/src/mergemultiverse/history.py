@@ -254,6 +254,8 @@ def inspect_history(
 class FileChange:
     status: str
     path: str
+    previous_path: str | None = None
+    similarity: int | None = None
 
 
 @dataclass(frozen=True)
@@ -265,7 +267,9 @@ class ChangeSummary:
     rename_detection: str = "not_performed"
 
 
-def inspect_changes(repository: Path, commit: str, limit: int = 1000) -> ChangeSummary:
+def inspect_changes(
+    repository: Path, commit: str, limit: int = 1000, detect_renames: bool = False,
+) -> ChangeSummary:
     """Summarize a single-parent commit without running diff helpers or text conversion."""
     if not re.fullmatch(r"[a-fA-F0-9]{40}", commit):
         raise HistoryError("Select a full SHA-1 commit ID.")
@@ -289,24 +293,58 @@ def inspect_changes(repository: Path, commit: str, limit: int = 1000) -> ChangeS
             raise HistoryError("Invalid or unavailable Git commit.")
         if len(row) > 2:
             raise HistoryError("Merge commits require explicit parent semantics; unsupported here.")
-        raw = _git(shadow, "diff-tree", "--root", "--no-commit-id", "--no-renames",
-                   "--no-ext-diff", "--no-textconv", "--name-status", "-z", "-r", row[0],
-                   object_dir=objects)
-        parts = raw.split(b"\0")
-        if not parts or parts[-1] != b"" or len(parts) % 2 != 1:
-            raise HistoryError("Invalid Git change summary.")
-        files: list[FileChange] = []
-        for index in range(0, len(parts) - 1, 2):
-            status = parts[index].decode("ascii")
-            try:
-                path = parts[index + 1].decode("utf-8")
-            except UnicodeDecodeError as exc:
-                raise HistoryError("Non-UTF-8 paths are not supported.") from exc
-            unsafe_path = path.startswith("/") or any(
-                part in {".", ".."} for part in path.split("/")
-            )
-            if status not in {"A", "D", "M", "T"} or not path or len(path) > 4096 or unsafe_path:
+        def changes_with(options: tuple[str, ...]) -> list[FileChange]:
+            raw = _git(shadow, "diff-tree", "--root", "--no-commit-id", *options,
+                       "--no-ext-diff", "--no-textconv", "--name-status", "-z", "-r",
+                       row[0], object_dir=objects)
+            parts = raw.split(b"\0")
+            if not parts or parts[-1] != b"":
                 raise HistoryError("Invalid Git change summary.")
-            files.append(FileChange(status, path))
+
+            def decode_path(value: bytes) -> str:
+                try:
+                    path = value.decode("utf-8")
+                except UnicodeDecodeError as exc:
+                    raise HistoryError("Non-UTF-8 paths are not supported.") from exc
+                unsafe = path.startswith("/") or any(
+                    part in {"", ".", ".."} for part in path.split("/")
+                )
+                if not path or len(path) > 4096 or unsafe:
+                    raise HistoryError("Invalid Git change path.")
+                return path
+
+            files: list[FileChange] = []
+            index = 0
+            while index < len(parts) - 1:
+                try:
+                    status = parts[index].decode("ascii")
+                    index += 1
+                    if re.fullmatch(r"R[0-9]{1,3}", status):
+                        similarity = int(status[1:])
+                        if similarity > 100 or index + 1 >= len(parts) - 1:
+                            raise HistoryError("Invalid Git rename summary.")
+                        previous = decode_path(parts[index])
+                        path = decode_path(parts[index + 1])
+                        index += 2
+                        files.append(FileChange("R", path, previous, similarity))
+                    elif status in {"A", "D", "M", "T"} and index < len(parts) - 1:
+                        files.append(FileChange(status, decode_path(parts[index])))
+                        index += 1
+                    else:
+                        raise HistoryError("Invalid Git change summary.")
+                except UnicodeDecodeError as exc:
+                    raise HistoryError("Invalid Git change status.") from exc
+            return files
+
+        files = changes_with(("--no-renames",))
+        rename_detection = "not_performed"
+        if detect_renames:
+            additions = sum(item.status == "A" for item in files)
+            deletions = sum(item.status == "D" for item in files)
+            if additions > 100 or deletions > 100:
+                rename_detection = "skipped_budget"
+            else:
+                files = changes_with(("--find-renames=50%", "-l100"))
+                rename_detection = "performed"
         return ChangeSummary(row[0], row[1] if len(row) == 2 else None,
-                             tuple(files[:limit]), len(files) > limit)
+                             tuple(files[:limit]), len(files) > limit, rename_detection)
