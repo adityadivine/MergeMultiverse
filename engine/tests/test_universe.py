@@ -95,6 +95,32 @@ def test_conflict_is_not_reported_as_constructed(tmp_path: Path) -> None:
     assert all(len(entry.oid) == 40 for entry in result.conflicts)
 
 
+@pytest.mark.parametrize("failure_kind", ["git_timeout", "git_output_limit"])
+def test_git_resource_failures_are_not_conflicts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure_kind: str,
+) -> None:
+    from mergemultiverse import universe
+    from mergemultiverse.history import GitOutputLimit, GitTimeout
+
+    base = init(tmp_path)
+    (tmp_path / "new.txt").write_text("new\n", encoding="utf-8")
+    git(tmp_path, "add", "new.txt")
+    git(tmp_path, "commit", "-m", "new")
+    change = git(tmp_path, "rev-parse", "HEAD")
+    actual = universe._git
+
+    def fake_git(root: Path, *args: str, **kwargs: object) -> bytes:
+        if args and args[0] == "apply":
+            error = GitTimeout if failure_kind == "git_timeout" else GitOutputLimit
+            raise error("synthetic failure")
+        return actual(root, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(universe, "_git", fake_git)
+    result = construct_universe(tmp_path, UniversePlan(REPOSITORY_ID, base, (change,)))
+    assert result.status == "failed" and result.failure_kind == failure_kind
+    assert result.conflicts == () and result.tree is None and result.commit is None
+
+
 
 def test_invalid_plans_are_explicit(tmp_path: Path) -> None:
     base = init(tmp_path)

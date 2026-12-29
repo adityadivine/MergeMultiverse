@@ -10,7 +10,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from uuid import UUID
 
-from mergemultiverse.history import HistoryError, _git, _isolated_metadata
+from mergemultiverse.history import (
+    GitOutputLimit,
+    GitTimeout,
+    HistoryError,
+    _git,
+    _isolated_metadata,
+)
 
 
 @dataclass(frozen=True)
@@ -272,6 +278,15 @@ def construct_universe(
                 try:
                     run(shadow, "apply", "--cached", "--3way", "--", str(patch_file),
                          object_dir=objects)
+                except (GitTimeout, GitOutputLimit) as exc:
+                    exhausted = time.monotonic() >= deadline
+                    failure = ("budget_exceeded" if exhausted else
+                               "git_timeout" if isinstance(exc, GitTimeout) else "git_output_limit")
+                    return UniverseResult(
+                        plan.identity, plan, "failed", None, None, index,
+                        "Git apply exceeded a time or output limit.", version, incomplete_quality,
+                        failure_kind=failure,
+                    )
                 except HistoryError:
                     if time.monotonic() >= deadline:
                         return UniverseResult(

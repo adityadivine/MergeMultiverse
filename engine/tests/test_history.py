@@ -487,6 +487,18 @@ def test_git_wait_uses_remaining_deadline(tmp_path: Path, monkeypatch: pytest.Mo
     assert timeouts[-1] == 2
 
 
+def test_git_output_limit_is_distinct_from_command_failure(tmp_path: Path) -> None:
+    from mergemultiverse import history
+
+    git(tmp_path, "init")
+    (tmp_path / "large").write_bytes(b"x" * (1024 * 1024 + 8192))
+    oid = git(tmp_path, "hash-object", "-w", "large")
+    with pytest.raises(history.GitOutputLimit):
+        history._git(tmp_path, "cat-file", "blob", oid)
+    with pytest.raises(history.GitTimeout):
+        history._git(tmp_path, "--version", deadline=history.time.monotonic() - 1)
+
+
 def test_expired_snapshot_deadline(tmp_path: Path) -> None:
     from mergemultiverse import history
 

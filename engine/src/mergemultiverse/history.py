@@ -19,6 +19,14 @@ class HistoryError(Exception):
     """Repository inspection failed without exposing local configuration."""
 
 
+class GitTimeout(HistoryError):
+    """A Git operation exceeded its time budget."""
+
+
+class GitOutputLimit(HistoryError):
+    """A Git operation exceeded its bounded output allowance."""
+
+
 @dataclass(frozen=True)
 class Commit:
     oid: str
@@ -44,7 +52,7 @@ def _git(
 ) -> bytes:
     timeout = 10.0 if deadline is None else min(10.0, deadline - time.monotonic())
     if timeout <= 0:
-        raise HistoryError("Git operation deadline exceeded.")
+        raise GitTimeout("Git operation deadline exceeded.")
     # Never inherit repository-controlled PATH entries, credentials, or Git variables.
     executable = next((path for path in ("/usr/bin/git", "/bin/git", "/usr/local/bin/git")
                        if Path(path).is_file()), None)
@@ -102,7 +110,7 @@ def _git(
     try:
         code = process.wait(timeout=timeout)
     except subprocess.TimeoutExpired as exc:
-        raise HistoryError("Git inspection timed out.") from exc
+        raise GitTimeout("Git inspection timed out.") from exc
     finally:
         if process.poll() is None:
             process.kill()
@@ -115,7 +123,9 @@ def _git(
             raise HistoryError("Git output cleanup timed out.")
         if process.stdout is not None:
             process.stdout.close()
-    if exceeded or code != 0:
+    if exceeded:
+        raise GitOutputLimit("Git inspection exceeded its output limit.")
+    if code != 0:
         raise HistoryError("Git inspection failed or exceeded its output limit.")
     return b"".join(chunks)
 

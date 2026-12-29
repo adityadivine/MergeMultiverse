@@ -308,3 +308,14 @@ previously recorded image and limits. Manifest
 `e7a5ea758afaebaa4c83b25b27e7e52e60a4c6a44b65abb6082ba43abb1ade1e`,
 runner `56e0255dcbcbdc4b40e0cfb1419b30be7a893353d4fd51716b4a293177106200`.
 The TypeScript check and latest head require hosted CI.
+
+Head 53c3994 passed Foundation 52467378616 and Planning 52467378621.
+Git apply timeouts and output-limit failures now produce distinct failure kinds,
+instead of being interpreted as index conflicts. Tests use a real oversized Git
+blob to exercise the output limit, an already-expired deadline for timeout type,
+and injected apply failures for classification; they do not simulate a real
+long-running Git timeout. Offline isolated Ruff, mypy and pytest passed
+(120 passed, 1 skipped) with the previously recorded image and limits. Manifest
+`4021de758f3fe59e009f053a705dd80e9babbc5f57a3f80a92910de835fbc82d`,
+runner `6b13faef54ad5f33fb7cd941bc0d2fbd10ce0d918e9762af1a96bd4975fe5f24`.
+Hosted CI pending. Failures outside apply are not yet all structured results.

@@ -26,3 +26,9 @@ selection permits an explicit parent for each occurrence. The two forms cannot
 be mixed, and applying multiple diffs does not reconstruct the merge operation.
 
 Private objects are deleted at return unless the user explicitly exports a pack. The pack contains the constructed commit and all objects reachable from it, including its base ancestry; it can therefore contain private history and must be reviewed before sharing. Unrelated refs are not intentionally exported. If a user-selected reference commit is supplied, compare its tree to the resulting tree: matching is `EXACT_TREE_MATCH`, differing is `RECONSTRUCTED_WITH_LIMITATIONS`; failure before comparison is `PARTIAL_REFERENCE`. Without a selected reference the quality is `UNAVAILABLE_REFERENCE`. Equality of trees does not prove equality of histories or of all behavior. Global snapshot atomicity, additional operations, arbitrary merge semantics and broad security verification remain open.
+
+An apply timeout or output-limit failure is reported separately from a conflict;
+only unmerged index entries establish the latter. Other failed applies without
+unmerged entries remain `apply_failure_unknown`, not an inferred software or
+infrastructure failure. Failures outside the apply step may still raise a
+sanitized error rather than a structured universe result.
