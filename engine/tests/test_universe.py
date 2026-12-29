@@ -89,7 +89,7 @@ def test_conflict_is_not_reported_as_constructed(tmp_path: Path) -> None:
     assert result.reference_quality == "UNAVAILABLE_REFERENCE"
 
 
-def test_invalid_plans_and_root_changes_are_explicit(tmp_path: Path) -> None:
+def test_invalid_plans_are_explicit(tmp_path: Path) -> None:
     base = init(tmp_path)
     with pytest.raises(HistoryError, match="UUID"):
         UniversePlan("private/path", base, ())
@@ -97,9 +97,7 @@ def test_invalid_plans_and_root_changes_are_explicit(tmp_path: Path) -> None:
         UniversePlan(REPOSITORY_ID, "HEAD", ())
     with pytest.raises(HistoryError, match="at most 30"):
         UniversePlan(REPOSITORY_ID, base, (base,) * 31)
-    result = construct_universe(tmp_path, UniversePlan(REPOSITORY_ID, base, (base,)))
-    assert result.status == "unsupported"
-    assert result.tree is None and result.failed_operation == 0
+
 
 
 def test_merge_changes_are_rejected_without_guessing_a_mainline(tmp_path: Path) -> None:
@@ -131,7 +129,7 @@ def test_merge_changes_are_rejected_without_guessing_a_mainline(tmp_path: Path) 
 
 
 @pytest.mark.parametrize("parent", [True, False, 1.0, "1", None])
-def test_mainline_rejects_non_integer_parent(parent) -> None:
+def test_mainline_rejects_non_integer_parent(parent: int) -> None:
     oid = "a" * 40
     with pytest.raises(HistoryError, match="valid mainline"):
         UniversePlan(REPOSITORY_ID, oid, (oid,), mainlines=((oid, parent),))
@@ -141,3 +139,18 @@ def test_repeated_merge_selection_is_not_ambiguous() -> None:
     oid = "a" * 40
     with pytest.raises(HistoryError, match="operation-specific"):
         UniversePlan(REPOSITORY_ID, oid, (oid, oid), mainlines=((oid, 1),))
+
+
+def test_root_change_replays_onto_empty_commit(tmp_path: Path) -> None:
+    root = init(tmp_path)
+    expected = git(tmp_path, "rev-parse", "HEAD^{tree}")
+    git(tmp_path, "checkout", "--orphan", "empty")
+    git(tmp_path, "rm", "-rf", ".")
+    git(tmp_path, "commit", "--allow-empty", "-m", "empty")
+    base = git(tmp_path, "rev-parse", "HEAD")
+    result = construct_universe(tmp_path, UniversePlan(REPOSITORY_ID, base, (root,), root))
+    assert result.status == "constructed"
+    assert result.tree == expected
+    assert result.reference_quality == "EXACT_TREE_MATCH"
+    invalid = UniversePlan(REPOSITORY_ID, base, (root,), mainlines=((root, 1),))
+    assert construct_universe(tmp_path, invalid).status == "unsupported"
