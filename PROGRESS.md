@@ -342,3 +342,15 @@ and does not embed its plan. Offline isolated Ruff, mypy and pytest passed
 runner `4fb3e2622a3e8cc792385269b7ea2673c9faf554ac00451a2c1075ba16d085e7`.
 Same image, preflight and limits as above. Hosted TypeScript and exact-head
 checks remain pending; this contract does not validate Git object existence.
+
+Head ca05e42 passed Foundation 52469332372 and Planning 52469332358.
+Strengthened the pack test to restore a constructed synthetic commit and verify
+its tree, parent and contents, while excluding an unrelated ref. Added tests for
+existing-file and source-directory export rejection, symlink destination, and
+replay with a malicious source fsmonitor setting; dirty source contents and Git
+config are preserved in the fixture. Offline Ruff, mypy and pytest passed
+(125 passed, 1 skipped) using the previously recorded image and limits. Manifest
+`8e4d45f3b62773f0217a55d2154f26890e7a5feb372371e3788a4a9e4e8db663`,
+runner `779cd8833eda736ed68e3fb1c71041855788ecbd81a41b1f66e5ac8c050904fb`.
+Hosted verification of the strengthened tests remains pending. The fixture does
+not establish security for untrusted or concurrently modified repositories.

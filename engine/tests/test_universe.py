@@ -277,14 +277,20 @@ def test_pack_contains_constructed_history_but_not_unrelated_refs(tmp_path: Path
     repository = tmp_path / "source"
     repository.mkdir()
     base = init(repository)
-    git(repository, "checkout", "-b", "unrelated")
+    git(repository, "checkout", "-b", "selected")
+    (repository / "selected.txt").write_text("selected\n", encoding="utf-8")
+    git(repository, "add", "selected.txt")
+    git(repository, "commit", "-m", "selected")
+    change = git(repository, "rev-parse", "HEAD")
+    git(repository, "checkout", "-b", "unrelated", base)
     (repository / "private.txt").write_text("unrelated private content\n", encoding="utf-8")
     git(repository, "add", "private.txt")
     git(repository, "commit", "-m", "unrelated")
     unrelated = git(repository, "rev-parse", "HEAD")
     pack = tmp_path / "universe.pack"
-    result = construct_universe(repository, UniversePlan(REPOSITORY_ID, base, ()), pack_path=pack)
-    assert result.objects_persisted and result.commit == base
+    result = construct_universe(repository, UniversePlan(REPOSITORY_ID, base, (change,)),
+                                pack_path=pack)
+    assert result.objects_persisted and result.commit not in (None, base, change)
 
     restored = tmp_path / "restored"
     restored.mkdir()
@@ -292,10 +298,53 @@ def test_pack_contains_constructed_history_but_not_unrelated_refs(tmp_path: Path
     subprocess.run(["git", "-C", str(restored), "index-pack", "--stdin"],
                    input=pack.read_bytes(), stdout=subprocess.DEVNULL,
                    stderr=subprocess.DEVNULL, check=True)
-    assert git(restored, "rev-parse", f"{base}^{{tree}}") == result.tree
+    assert git(restored, "rev-parse", f"{result.commit}^{{tree}}") == result.tree
+    assert git(restored, "rev-parse", f"{result.commit}^1") == base
+    assert git(restored, "show", f"{result.commit}:selected.txt") == "selected"
     missing = subprocess.run(["git", "-C", str(restored), "cat-file", "-e", unrelated],
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
     assert missing.returncode != 0
+
+
+def test_pack_destination_refuses_overwrites_and_source_writes(tmp_path: Path) -> None:
+    repository = tmp_path / "source"
+    repository.mkdir()
+    base = init(repository)
+    plan = UniversePlan(REPOSITORY_ID, base, ())
+    before = git(repository, "status", "--porcelain")
+    with pytest.raises(HistoryError, match="outside"):
+        construct_universe(repository, plan, pack_path=repository / "universe.pack")
+    destination = tmp_path / "existing.pack"
+    destination.write_bytes(b"unchanged")
+    with pytest.raises(HistoryError, match="persist"):
+        construct_universe(repository, plan, pack_path=destination)
+    assert destination.read_bytes() == b"unchanged"
+    link = tmp_path / "link.pack"
+    link.symlink_to(destination)
+    with pytest.raises(HistoryError, match="outside"):
+        construct_universe(repository, plan, pack_path=link)
+    assert destination.read_bytes() == b"unchanged"
+    assert git(repository, "status", "--porcelain") == before
+
+
+def test_replay_ignores_source_git_hooks_and_configuration(tmp_path: Path) -> None:
+    base = init(tmp_path)
+    (tmp_path / "next.txt").write_text("next\n", encoding="utf-8")
+    git(tmp_path, "add", "next.txt")
+    git(tmp_path, "commit", "-m", "next")
+    change = git(tmp_path, "rev-parse", "HEAD")
+    sentinel = tmp_path / "hook-ran"
+    hook = tmp_path / ".git" / "malicious-fsmonitor"
+    hook.write_text(f"#!/bin/sh\ntouch '{sentinel}'\n", encoding="utf-8")
+    hook.chmod(0o755)
+    git(tmp_path, "config", "core.fsmonitor", str(hook))
+    config = (tmp_path / ".git" / "config").read_bytes()
+    (tmp_path / "base.txt").write_text("dirty\n", encoding="utf-8")
+    result = construct_universe(tmp_path, UniversePlan(REPOSITORY_ID, base, (change,)))
+    assert result.status == "constructed"
+    assert not sentinel.exists()
+    assert (tmp_path / ".git" / "config").read_bytes() == config
+    assert (tmp_path / "base.txt").read_text(encoding="utf-8") == "dirty\n"
 
 
 def test_conflict_index_parser_rejects_malformed_entries() -> None:
