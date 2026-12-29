@@ -149,3 +149,23 @@ def github_tree(owner: str, name: str, sha: str, authenticated: bool = False) ->
         typer.echo(f"GitHub tree unavailable: {exc}", err=True)
         raise typer.Exit(1) from exc
     typer.echo(json.dumps(asdict(result)))
+
+
+@app.command("github-snapshot")
+def github_snapshot(owner: str, name: str, tree_sha: str) -> None:
+    """Acquire a small verified remote tree closure and report metadata only."""
+    from mergemultiverse.github import GitHubError, acquire_verified_snapshot
+
+    try:
+        snapshot = acquire_verified_snapshot(owner, name, tree_sha)
+    except GitHubError as exc:
+        typer.echo(f"GitHub snapshot unavailable: {exc}", err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(json.dumps({
+        "root_tree": snapshot.root_tree,
+        "tree_count": len(snapshot.trees),
+        "blob_count": len(snapshot.blobs),
+        "total_blob_bytes": snapshot.total_blob_bytes,
+        "gitlinks_acquired": False,
+        "commit_ancestry_acquired": False,
+    }))
