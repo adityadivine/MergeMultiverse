@@ -92,3 +92,34 @@ M02 remote metadata now includes pinned Git commit/tree identities and bounded n
 M02 verified snapshot checkpoint (e87629d): anonymous API blob acquisition checks canonical Git SHA-1 and size; complete tree listings are reconstructed in canonical order and hash checked. In-memory tree closure acquisition deduplicates objects, excludes gitlinks, and bounds requests (32), blob bytes (8 MiB), and elapsed time (60 seconds checked between requests and before return; individual requests have their own timeout). CLI github-snapshot emits counts only. Tests cover corruption, tree ordering, truncation, deduplication, request limits and CLI disclosure. This is not a full repository clone: commit object bytes and ancestry are not acquired, and live API and isolated security verification are outstanding. No completion claim.
 
 M02 verification checkpoint 59657c9: Foundation run 52443168286 and Planning run 52443168377 passed, including live anonymous GitHub snapshot acquisition and network-disabled regression execution. Network namespace verification is not full container isolation. Bounded remote ancestry currently collects API metadata, not verified raw commit bytes. Persistent caching and full remote acquisition remain outstanding. PR #3 remains draft.
+
+
+## M02 persistent objects and commit acquisition checkpoint
+
+Implemented an opt-in SQLite content-addressed cache for anonymous verified blobs,
+trees and reconstructable commits. Cache hits are hash checked; corrupt entries
+are removed. Entry and payload budgets, LRU eviction, main database page limits,
+regular-file and sidecar checks, and transactional reads are implemented.
+The cache requires a trusted local directory; path checks are not race-proof
+against a hostile directory owner. The page budget does not bound temporary
+journal bytes. Shared connection tests establish sequential consistency only.
+
+Supported signed and standard unsigned commits can be reconstructed from API
+metadata and accepted only when the canonical SHA-1 matches. Unsigned
+reconstruction has bounded message, parent, identity and cumulative byte
+budgets. Unsupported encodings, headers, timezone offsets and representations
+fail closed. This is not general raw Git transport or full remote cloning.
+Object identity is not signature validity or repository membership.
+
+The github-commit CLI accepts an optional explicit cache path and emits metadata
+only. Snapshot acquisition still uses its separate bounded in-memory path.
+Tests cover cache reuse, corruption recovery, reconstruction and CLI reporting.
+The live snapshot test skips only the explicit anonymous rate-limit diagnostic;
+a skip is not evidence of successful live verification.
+
+Earlier exact-head CI at 3034456 passed Foundation 52444480022 and Planning
+52444480018, including live and network-disabled tests. Subsequent green CI
+through the CLI test batch was reported by the maintainer. Security regression
+checkpoint ac984de requires exact-head verification. No full container isolation
+claim is made. General remote acquisition, snapshot cache integration, Windows
+support and final acceptance review remain outstanding. PR #3 stays draft.
