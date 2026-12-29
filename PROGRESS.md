@@ -123,3 +123,20 @@ through the CLI test batch was reported by the maintainer. Security regression
 checkpoint ac984de requires exact-head verification. No full container isolation
 claim is made. General remote acquisition, snapshot cache integration, Windows
 support and final acceptance review remain outstanding. PR #3 stays draft.
+
+
+## M02 snapshot cache checkpoint
+
+Snapshot acquisition now optionally reuses verified canonical tree and blob
+objects from the persistent cache. The github-snapshot command accepts
+--cache. Cached trees are decoded without materializing paths; cache hits
+carry no fresh remote retrieval provenance. The 32-object traversal budget
+counts cached objects as well as fetched objects. The existing elapsed-time
+and blob-byte limits remain in effect. Regression tests cover reopening a
+cache without network requests, the cached traversal budget and metadata-only
+CLI output. The maintainer reports green CI at checkpoint 96a191b.
+
+This supersedes the earlier outstanding snapshot cache integration item.
+General remote Git transport is still not implemented. The cache does not
+prove repository membership, and a cached snapshot is not a complete clone.
+Final acceptance review and documentation reconciliation remain required.
