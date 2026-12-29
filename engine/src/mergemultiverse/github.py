@@ -1,4 +1,4 @@
-"""Bounded public GitHub repository metadata; no credentials or Git transport."""
+"""Bounded GitHub metadata with opt-in credentials and no Git transport."""
 from __future__ import annotations
 
 import base64
@@ -10,6 +10,7 @@ import subprocess
 import sys
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from time import monotonic
 from urllib.parse import quote, urlencode
 
 MAX_RESPONSE = 2 * 1024 * 1024
@@ -331,3 +332,47 @@ def commit_pull_requests(
     _assert_no_token(token, sha, url, retrieved)
     return CommitPullRequests(sha, tuple(sorted(numbers)), has_next or len(payload) == 30,
                               url, retrieved)
+
+
+class PublicHistoryCache:
+    """Explicit, process-local cache of anonymous, validated pinned history pages.
+
+    No credentials, persistent files or moving refs are cached. Retrieval timestamps
+    retain their original meaning. Instances are intended for a single caller.
+    """
+
+    def __init__(self, capacity: int = 32, ttl_seconds: int = 60) -> None:
+        if type(capacity) is not int or not 1 <= capacity <= 128:
+            raise GitHubError("Cache capacity must be between 1 and 128.")
+        if type(ttl_seconds) is not int or not 1 <= ttl_seconds <= 300:
+            raise GitHubError("Cache TTL must be between 1 and 300 seconds.")
+        self._capacity = capacity
+        self._ttl = ttl_seconds
+        self._entries: dict[
+            tuple[str, str, str, int, int], tuple[float, PublicHistoryPage]
+        ] = {}
+
+    def history(
+        self, owner: str, name: str, sha: str, page: int = 1, limit: int = 30,
+    ) -> PublicHistoryPage:
+        _validate_names(owner, name)
+        if not re.fullmatch(r"[a-f0-9]{40}", sha):
+            raise GitHubError("Select a full lowercase SHA-1 commit ID.")
+        if type(page) is not int or not 1 <= page <= 1000:
+            raise GitHubError("Page must be between 1 and 1000.")
+        if type(limit) is not int or not 1 <= limit <= 30:
+            raise GitHubError("Page size must be between 1 and 30.")
+        key = (owner, name, sha, page, limit)
+        cached = self._entries.pop(key, None)
+        if cached is not None and monotonic() < cached[0]:
+            self._entries[key] = cached
+            return cached[1]
+        result = public_history(owner, name, sha, page, limit)
+        if len(self._entries) >= self._capacity:
+            del self._entries[next(iter(self._entries))]
+        self._entries[key] = (monotonic() + self._ttl, result)
+        return result
+
+    def clear(self) -> None:
+        """Discard all retained observations."""
+        self._entries.clear()
