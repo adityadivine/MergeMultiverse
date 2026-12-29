@@ -425,3 +425,32 @@ def test_commit_pull_association_preserves_provenance(monkeypatch: pytest.Monkey
     payload[0]["base"]["repo"]["full_name"] = "different/project"
     with pytest.raises(github.GitHubError, match="invalid pull request"):
         github.commit_pull_requests("Example", "Project", sha)
+
+
+def test_public_history_cache_is_bounded_and_expires(monkeypatch: pytest.MonkeyPatch) -> None:
+    sha = "a" * 40
+    now = [0.0]
+    calls: list[int] = []
+
+    def fetch(request: dict, token: str | None) -> bytes:
+        assert token is None
+        calls.append(request["page"])
+        return envelope([{"sha": sha, "parents": [],
+                          "commit": {"committer": {"date": "2026-01-01T00:00:00Z"}}}])
+
+    monkeypatch.setattr(github, "monotonic", lambda: now[0])
+    monkeypatch.setattr(github, "_fetch", fetch)
+    cache = github.PublicHistoryCache(capacity=1, ttl_seconds=10)
+    first = cache.history("owner", "repo", sha)
+    assert cache.history("owner", "repo", sha) is first
+    assert calls == [1]
+    now[0] = 10
+    assert cache.history("owner", "repo", sha) is not first
+    cache.history("owner", "repo", sha, page=2)
+    cache.history("owner", "repo", sha)
+    assert calls == [1, 1, 2, 1]
+    with pytest.raises(github.GitHubError):
+        cache.history("owner", "repo", sha, page=True)
+    cache.clear()
+    cache.history("owner", "repo", sha)
+    assert calls == [1, 1, 2, 1, 1]
