@@ -152,13 +152,20 @@ def github_tree(owner: str, name: str, sha: str, authenticated: bool = False) ->
 
 
 @app.command("github-snapshot")
-def github_snapshot(owner: str, name: str, tree_sha: str) -> None:
+def github_snapshot(
+    owner: str, name: str, tree_sha: str, cache: Path | None = None,
+) -> None:
     """Acquire a small verified remote tree closure and report metadata only."""
     from mergemultiverse.github import GitHubError, acquire_verified_snapshot
+    from mergemultiverse.object_cache import CacheError, ObjectCache
 
     try:
-        snapshot = acquire_verified_snapshot(owner, name, tree_sha)
-    except GitHubError as exc:
+        if cache is None:
+            snapshot = acquire_verified_snapshot(owner, name, tree_sha)
+        else:
+            with ObjectCache(cache) as store:
+                snapshot = acquire_verified_snapshot(owner, name, tree_sha, cache=store)
+    except (GitHubError, CacheError) as exc:
         typer.echo(f"GitHub snapshot unavailable: {exc}", err=True)
         raise typer.Exit(1) from exc
     typer.echo(json.dumps({
