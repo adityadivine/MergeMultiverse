@@ -377,3 +377,29 @@ def test_rename_detection_reports_budget_skip(tmp_path: Path) -> None:
     assert result.rename_detection == "skipped_budget"
     assert len(result.files) == 202
     assert {item.status for item in result.files} == {"A", "D"}
+
+
+def test_git_interrupt_reaps_child(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from mergemultiverse import history
+
+    original = subprocess.Popen
+    children = []
+
+    def interrupt_first_wait(*args, **kwargs):
+        child = original(*args, **kwargs)
+        children.append(child)
+        wait = child.wait
+
+        def interrupted(timeout=None):
+            if timeout == 10:
+                raise KeyboardInterrupt
+            return wait(timeout)
+
+        child.wait = interrupted
+        return child
+
+    monkeypatch.setattr(history.subprocess, "Popen", interrupt_first_wait)
+    with pytest.raises(KeyboardInterrupt):
+        history._git(tmp_path, "--version")
+    assert children[0].returncode is not None
+    assert children[0].stdout.closed

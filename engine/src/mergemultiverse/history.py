@@ -72,13 +72,14 @@ def _git(root: Path, *args: str, object_dir: Path | None = None) -> bytes:
     try:
         code = process.wait(timeout=10)
     except subprocess.TimeoutExpired as exc:
-        process.kill()
+        raise HistoryError("Git inspection timed out.") from exc
+    finally:
+        if process.poll() is None:
+            process.kill()
         process.wait()
         reader.join()
-        raise HistoryError("Git inspection timed out.") from exc
-    reader.join()
-    if process.stdout is not None:
-        process.stdout.close()
+        if process.stdout is not None:
+            process.stdout.close()
     if exceeded or code != 0:
         raise HistoryError("Git inspection failed or exceeded its output limit.")
     return b"".join(chunks)
