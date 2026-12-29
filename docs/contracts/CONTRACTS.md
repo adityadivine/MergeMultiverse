@@ -25,6 +25,7 @@ sorted lexicographically, preserving array order, and encode as ASCII. All v1
 string fields are restricted to ASCII. The plan ID is SHA-256 of those bytes;
 there is no separate domain prefix in v1. This identifier is not an approval
 digest or proof that the repository matches the supplied UUID. Structural schema
-validation alone cannot check commit existence, merge parent semantics or the
-engine's restriction on repeated commits with mainlines. Other operation types,
+validation alone cannot check commit existence or merge parent semantics. The
+engine rejects repeated commits with commit-keyed mainlines; operation-indexed
+mainlines explicitly bind parents to occurrences. Other operation types,
 budget inputs and full investigation interchange remain future contracts.

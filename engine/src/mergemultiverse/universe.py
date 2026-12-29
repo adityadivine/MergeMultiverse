@@ -29,6 +29,7 @@ class UniversePlan:
     changes: tuple[str, ...]
     reference: str | None = None
     mainlines: tuple[tuple[str, int], ...] = ()
+    operation_mainlines: tuple[tuple[int, int], ...] = ()
     version: str = field(default="1", init=False)
     policy: str = field(default="git-apply-cached-3way-v1", init=False)
 
@@ -48,6 +49,8 @@ class UniversePlan:
                for oid in identifiers):
             raise HistoryError("Base and changes must be full lowercase SHA-1 IDs.")
 
+        if self.mainlines and self.operation_mainlines:
+            raise HistoryError("Do not mix commit and operation mainline selections.")
         selected: set[str] = set()
         for commit, parent in self.mainlines:
             if (commit not in self.changes or commit in selected
@@ -56,11 +59,19 @@ class UniversePlan:
             if self.changes.count(commit) != 1:
                 raise HistoryError("Repeated merge changes require operation-specific mainlines.")
             selected.add(commit)
+        indices: set[int] = set()
+        for index, parent in self.operation_mainlines:
+            if (type(index) is not int or not 1 <= index <= len(self.changes)
+                    or index in indices or type(parent) is not int or not 1 <= parent <= 1000):
+                raise HistoryError("Select one valid mainline per operation index.")
+            indices.add(index)
 
     @property
     def operations(self) -> tuple[ApplyCommitDiff, ...]:
         mainlines = dict(self.mainlines)
-        return tuple(ApplyCommitDiff(oid, mainlines.get(oid)) for oid in self.changes)
+        indexed = dict(self.operation_mainlines)
+        return tuple(ApplyCommitDiff(oid, indexed.get(index, mainlines.get(oid)))
+                     for index, oid in enumerate(self.changes, start=1))
 
     def canonical_bytes(self) -> bytes:
         data = {"version": self.version, "repository_id": self.repository_id, "base": self.base,

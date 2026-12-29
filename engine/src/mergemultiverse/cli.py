@@ -227,6 +227,7 @@ def universe_build(
     change: Annotated[list[str] | None, typer.Option("--change")] = None,
     reference: str | None = None,
     mainline: Annotated[list[str] | None, typer.Option("--mainline")] = None,
+    operation_mainline: Annotated[list[str] | None, typer.Option("--operation-mainline")] = None,
     pack: Annotated[Path | None, typer.Option("--pack")] = None,
 ) -> None:
     """Build a temporary universe by applying ordered commit diffs."""
@@ -240,7 +241,15 @@ def universe_build(
             if number not in {str(index) for index in range(1, 1001)}:
                 raise HistoryError("Use --mainline COMMIT:PARENT_NUMBER.")
             selections.append((oid, int(number)))
-        plan = UniversePlan(repository_id, base, tuple(change or ()), reference, tuple(selections))
+        indexed = []
+        for selection in operation_mainline or ():
+            position, _, number = selection.partition(":")
+            if (position not in {str(index) for index in range(1, 31)}
+                    or number not in {str(index) for index in range(1, 1001)}):
+                raise HistoryError("Use --operation-mainline OPERATION_INDEX:PARENT_NUMBER.")
+            indexed.append((int(position), int(number)))
+        plan = UniversePlan(repository_id, base, tuple(change or ()), reference, tuple(selections),
+                            tuple(indexed))
         result = construct_universe(repository, plan, pack_path=pack)
     except HistoryError as exc:
         typer.echo(f"Universe unavailable: {exc}", err=True)

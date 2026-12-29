@@ -134,6 +134,19 @@ def test_merge_changes_are_rejected_without_guessing_a_mainline(tmp_path: Path) 
         assert construct_universe(tmp_path, selected).tree == expected
     invalid = UniversePlan(REPOSITORY_ID, first, (merge,), merge, ((merge, 3),))
     assert construct_universe(tmp_path, invalid).status == "unsupported"
+    repeated = UniversePlan(REPOSITORY_ID, base, (merge, merge), merge,
+                            operation_mainlines=((1, 1), (2, 2)))
+    repeated_result = construct_universe(tmp_path, repeated)
+    assert repeated_result.status == "constructed"
+    assert repeated_result.tree == expected
+    assert repeated_result.reference_quality == "EXACT_TREE_MATCH"
+    cli = CliRunner().invoke(app, [
+        "universe-build", str(tmp_path), REPOSITORY_ID, base, "--change", merge,
+        "--change", merge, "--reference", merge, "--operation-mainline", "1:1",
+        "--operation-mainline", "2:2",
+    ])
+    assert cli.exit_code == 0, cli.output
+    assert json.loads(cli.output)["tree"] == expected
 
 
 @pytest.mark.parametrize("parent", [True, False, 1.0, "1", None])
@@ -147,6 +160,12 @@ def test_repeated_merge_selection_is_not_ambiguous() -> None:
     oid = "a" * 40
     with pytest.raises(HistoryError, match="operation-specific"):
         UniversePlan(REPOSITORY_ID, oid, (oid, oid), mainlines=((oid, 1),))
+    for indexed in (((0, 1),), ((3, 1),), ((1, 0),), ((1, 1), (1, 2)), ((True, 1),)):
+        with pytest.raises(HistoryError, match="operation index"):
+            UniversePlan(REPOSITORY_ID, oid, (oid, oid), operation_mainlines=indexed)
+    with pytest.raises(HistoryError, match="mix"):
+        UniversePlan(REPOSITORY_ID, oid, (oid,), mainlines=((oid, 1),),
+                     operation_mainlines=((1, 1),))
 
 
 def test_root_change_replays_onto_empty_commit(tmp_path: Path) -> None:

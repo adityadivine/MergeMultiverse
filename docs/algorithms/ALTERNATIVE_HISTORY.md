@@ -9,8 +9,9 @@ A canonical plan contains a caller-supplied repository UUID, pinned base, ordere
 
 The engine represents each ordered item as an `ApplyCommitDiff` operation.
 This limited type does not represent cherry-picks, reverts, patches or merge
-reconstruction. Mainline selections remain keyed by commit, so repeating a
-commit with a selected mainline is rejected instead of guessing per-operation
-semantics.
+reconstruction. Mainlines can be selected by commit or by one-based operation
+index. Commit-keyed selection rejects repeated commits; operation-indexed
+selection permits an explicit parent for each occurrence. The two forms cannot
+be mixed, and applying multiple diffs does not reconstruct the merge operation.
 
 Private objects are deleted at return unless the user explicitly exports a pack. The pack contains the constructed commit and all objects reachable from it, including its base ancestry; it can therefore contain private history and must be reviewed before sharing. Unrelated refs are not intentionally exported. If a user-selected reference commit is supplied, compare its tree to the resulting tree: matching is `EXACT_TREE_MATCH`, differing is `RECONSTRUCTED_WITH_LIMITATIONS`; failure before comparison is `PARTIAL_REFERENCE`. Without a selected reference the quality is `UNAVAILABLE_REFERENCE`. Equality of trees does not prove equality of histories or of all behavior. Global snapshot atomicity, additional operations, arbitrary merge semantics and broad security verification remain open.

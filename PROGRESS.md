@@ -265,3 +265,13 @@ merge mainlines. Isolated offline Ruff, mypy and pytest passed (113 passed,
 `9817091ffcefd5174796527b0261085a5d18dcadd98ebcdf4c58a5df7adb6d8c`,
 runner `93ef2d3b63fc38cd1feab5924a8124815d7eddab33f371d5d740596bd710b760`.
 Hosted CI for the operation-model changes remains pending.
+
+Head 7a4a090 passed Foundation 52465866964 and Planning 52465866939.
+Added operation-indexed mainline selection, including a CLI option, so repeated
+merge commits can use explicit parent choices. A real synthetic Git fixture
+checks both indexed parents and the CLI path; this applies diffs and does not
+reconstruct a merge. Offline isolated Ruff, mypy and pytest passed (113 passed,
+1 skipped) under the previously recorded image and limits. Snapshot manifest
+`18f7e240589228d82c3feaabe93a360b96eaccc92ae75878877442a8ab97528f`,
+runner `d7117acd7539e4391b71d91c65ef417bd5953d3f2508a8a08ec10d47f3e70090`.
+Hosted verification remains pending.
