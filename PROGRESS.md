@@ -319,3 +319,21 @@ long-running Git timeout. Offline isolated Ruff, mypy and pytest passed
 `4021de758f3fe59e009f053a705dd80e9babbc5f57a3f80a92910de835fbc82d`,
 runner `6b13faef54ad5f33fb7cd941bc0d2fbd10ce0d918e9762af1a96bd4975fe5f24`.
 Hosted CI pending. Failures outside apply are not yet all structured results.
+
+## M04 stacked search preview
+
+Branch `feat/m04-history-search` is based on unmerged M03 head d79a65b;
+M03 Foundation 52467650683 and Planning 52467650785 passed on that head.
+Added bounded exhaustive, pairwise, constraint-aware and seeded candidate
+generation, eligible-space counting, cancellation and explicit coverage labels.
+No Git replay or experimental execution is scheduled by search. M04 is not
+complete: verification, contract and broader integration remain pending, and
+M03 must be completed and merged first. Hosted and isolated tests are pending.
+
+The first M04 isolated run stopped at Ruff E501; the line was corrected.
+The next revision and subsequent CLI/time-budget additions passed offline Ruff,
+mypy and 126 pytest tests (1 skipped) under the previously documented Bookworm
+image, source-free preflight and resource limits. Final snapshot manifest
+`81fb060db123d30924a9964d21eded1633aa0d63a5f3b7a46553184b1f5b51b4`,
+runner `604786f0eac1ed5d8b8cd09b2d023c3977aff0c6bd15c9ea0d907dad3038e8a9`.
+Hosted checks and cross-runtime search-result contracts remain pending.

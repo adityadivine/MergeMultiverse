@@ -305,3 +305,38 @@ def universe_build_plan(
     typer.echo(json.dumps(asdict(result)))
     if result.status != "constructed":
         raise typer.Exit(1)
+
+
+@app.command("search-plan")
+def search_plan(
+    plan_file: Path, strategy: str = "exhaustive", max_candidates: int = 100,
+    max_seconds: float = 5, seed: int | None = None,
+    constraint: Annotated[list[str] | None, typer.Option("--constraint")] = None,
+) -> None:
+    """Generate bounded candidate orderings without executing them."""
+    from mergemultiverse.history import HistoryError
+    from mergemultiverse.search import Constraint, generate_candidates
+    from mergemultiverse.universe import UniversePlan
+
+    try:
+        with plan_file.open("rb") as stream:
+            plan = UniversePlan.from_json(stream.read(65537))
+        if constraint is not None and len(constraint) > 132:
+            raise HistoryError("Too many ordering constraints.")
+        constraints = []
+        for item in constraint or ():
+            parts = item.split(":")
+            if (len(parts) != 3 or parts[0] not in {str(i) for i in range(1, 13)}
+                    or parts[1] not in {str(i) for i in range(1, 13)}):
+                raise HistoryError("Use --constraint BEFORE:AFTER:ORIGIN with one-based indexes.")
+            constraints.append(Constraint(int(parts[0]), int(parts[1]), parts[2]))
+        result = generate_candidates(plan, strategy=strategy, constraints=tuple(constraints),
+                                     seed=seed, max_candidates=max_candidates,
+                                     max_seconds=max_seconds)
+    except HistoryError as exc:
+        typer.echo(f"Search unavailable: {exc}", err=True)
+        raise typer.Exit(1) from exc
+    except (OSError, UnicodeError, ValueError) as exc:
+        typer.echo(f"Search unavailable: {type(exc).__name__}", err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(json.dumps(asdict(result)))
