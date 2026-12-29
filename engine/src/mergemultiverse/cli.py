@@ -227,6 +227,7 @@ def universe_build(
     change: Annotated[list[str] | None, typer.Option("--change")] = None,
     reference: str | None = None,
     mainline: Annotated[list[str] | None, typer.Option("--mainline")] = None,
+    pack: Annotated[Path | None, typer.Option("--pack")] = None,
 ) -> None:
     """Build a temporary universe by applying ordered commit diffs."""
     from mergemultiverse.history import HistoryError
@@ -240,7 +241,7 @@ def universe_build(
                 raise HistoryError("Use --mainline COMMIT:PARENT_NUMBER.")
             selections.append((oid, int(number)))
         plan = UniversePlan(repository_id, base, tuple(change or ()), reference, tuple(selections))
-        result = construct_universe(repository, plan)
+        result = construct_universe(repository, plan, pack_path=pack)
     except HistoryError as exc:
         typer.echo(f"Universe unavailable: {exc}", err=True)
         raise typer.Exit(1) from exc
