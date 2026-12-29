@@ -62,3 +62,57 @@ def test_acquisition_without_cache(monkeypatch: pytest.MonkeyPatch) -> None:
     assert result.oid == oid
     assert result.kind == "blob"
     assert not result.from_cache
+
+
+def test_commit_cache_reuse(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    raw = (
+        f"tree {'a' * 40}\n"
+        "author Developer <dev@example.com> 0 +0000\n"
+        "committer Developer <dev@example.com> 0 +0000\n\n"
+        "Initial commit\n"
+    ).encode()
+    oid = object_id("commit", raw)
+    calls: list[str] = []
+
+    def fetch(owner: str, repository: str, sha: str) -> bytes:
+        assert (owner, repository, sha) == ("owner", "repo", oid)
+        calls.append(sha)
+        return raw
+
+    monkeypatch.setattr(acquisition, "public_verified_commit", fetch)
+    path = tmp_path / "objects.sqlite3"
+    with ObjectCache(path) as cache:
+        first = VerifiedAcquisition("owner", "repo", cache).commit(oid)
+        assert first.data == raw
+        assert first.kind == "commit"
+        assert not first.from_cache
+    with ObjectCache(path) as cache:
+        second = VerifiedAcquisition("owner", "repo", cache).commit(oid)
+        assert second.data == raw
+        assert second.from_cache
+    assert calls == [oid]
+
+
+def test_corrupted_commit_cache_refetches(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    raw = b"verified commit bytes"
+    oid = object_id("commit", raw)
+
+    def fetch(owner: str, repository: str, sha: str) -> bytes:
+        assert (owner, repository, sha) == ("owner", "repo", oid)
+        return raw
+
+    monkeypatch.setattr(acquisition, "public_verified_commit", fetch)
+    with ObjectCache(tmp_path / "objects.sqlite3") as cache:
+        cache.put("commit", oid, raw)
+        cache.connection.execute(
+            "UPDATE objects SET data = ? WHERE oid = ?", (b"corrupt", oid)
+        )
+        cache.connection.commit()
+        result = VerifiedAcquisition("owner", "repo", cache).commit(oid)
+        assert result.data == raw
+        assert not result.from_cache
+        assert cache.get("commit", oid) == raw
