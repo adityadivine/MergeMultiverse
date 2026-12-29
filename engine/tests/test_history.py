@@ -444,3 +444,37 @@ def test_temporary_directory_cannot_overlap_source(
     monkeypatch.setattr(history, "gettempdir", lambda: str(tmp_path))
     with pytest.raises(HistoryError, match="outside the source"):
         inspect_history(tmp_path)
+
+
+def test_expired_git_deadline_does_not_spawn(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from mergemultiverse import history
+
+    def unexpected_spawn(*args: object, **kwargs: object) -> None:
+        pytest.fail("Expired deadline must not spawn Git.")
+
+    monkeypatch.setattr(history.subprocess, "Popen", unexpected_spawn)
+    with pytest.raises(HistoryError, match="deadline exceeded"):
+        history._git(tmp_path, "--version", deadline=history.time.monotonic() - 1)
+
+
+def test_git_wait_uses_remaining_deadline(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from mergemultiverse import history
+
+    original = history.subprocess.Popen
+    timeouts: list[float] = []
+
+    def tracked_spawn(*args, **kwargs):
+        child = original(*args, **kwargs)
+        wait = child.wait
+
+        def tracked_wait(timeout=None):
+            if timeout is not None:
+                timeouts.append(timeout)
+            return wait(timeout=timeout)
+
+        child.wait = tracked_wait
+        return child
+
+    monkeypatch.setattr(history.subprocess, "Popen", tracked_spawn)
+    history._git(tmp_path, "--version", deadline=history.time.monotonic() + 5)
+    assert timeouts and 0 < timeouts[0] <= 5
