@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import re
 import sqlite3
+import stat
 import time
 from pathlib import Path
 from typing import Literal
@@ -47,11 +48,25 @@ class ObjectCache:
         self.max_entries = max_entries
         if path.is_symlink():
             raise CacheError("Symbolic link cache paths are unsupported.")
+        if path.exists() and not stat.S_ISREG(path.stat().st_mode):
+            raise CacheError("Cache path must be a regular file.")
+        for suffix in ("-journal", "-wal", "-shm"):
+            sidecar = Path(str(path) + suffix)
+            if sidecar.is_symlink() or (
+                sidecar.exists() and not stat.S_ISREG(sidecar.stat().st_mode)
+            ):
+                raise CacheError("Unsafe SQLite sidecar path.")
         try:
             self.connection = sqlite3.connect(path, timeout=5)
             self.connection.execute("PRAGMA busy_timeout = 5000")
             self.connection.execute("PRAGMA trusted_schema = OFF")
             self.connection.execute("PRAGMA journal_mode = DELETE")
+            page_size = int(self.connection.execute("PRAGMA page_size").fetchone()[0])
+            page_limit = (max_bytes * 2 + 4 * 1024 * 1024) // page_size
+            if self.connection.execute("PRAGMA page_count").fetchone()[0] > page_limit:
+                self.connection.close()
+                raise CacheError("Existing database exceeds physical page budget.")
+            self.connection.execute(f"PRAGMA max_page_count = {page_limit}")
             self.connection.execute("""
                 CREATE TABLE IF NOT EXISTS objects (
                     kind TEXT NOT NULL, oid TEXT NOT NULL,
@@ -85,6 +100,7 @@ class ObjectCache:
         validate_oid(oid)
         try:
             with self.connection:
+                self.connection.execute("BEGIN IMMEDIATE")
                 row = self.connection.execute("""
                     SELECT size, length(data),
                         CASE WHEN length(data) <= ? THEN data ELSE NULL END
@@ -109,11 +125,11 @@ class ObjectCache:
 
     def _evict(self) -> None:
         count, total = self.connection.execute(
-            "SELECT COUNT(*), COALESCE(SUM(size), 0) FROM objects"
+            "SELECT COUNT(*), COALESCE(SUM(length(data)), 0) FROM objects"
         ).fetchone()
         while count > self.max_entries or total > self.max_bytes:
             row = self.connection.execute("""
-                SELECT kind, oid, size FROM objects
+                SELECT kind, oid, length(data) FROM objects
                 ORDER BY accessed ASC, kind ASC, oid ASC LIMIT 1
             """).fetchone()
             if row is None:
@@ -134,7 +150,7 @@ class ObjectCache:
 
     def stats(self) -> dict[str, int]:
         count, total = self.connection.execute(
-            "SELECT COUNT(*), COALESCE(SUM(size), 0) FROM objects"
+            "SELECT COUNT(*), COALESCE(SUM(length(data)), 0) FROM objects"
         ).fetchone()
         return {"entries": int(count), "object_bytes": int(total),
                 "max_entries": self.max_entries, "max_bytes": self.max_bytes}
