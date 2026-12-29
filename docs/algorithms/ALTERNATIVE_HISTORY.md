@@ -7,4 +7,10 @@ A plan identifies a base and ordered explicit operations. Cherry-pick, patch app
 
 A canonical plan contains a caller-supplied repository UUID, pinned base, ordered commit IDs, optional selected reference, version and the explicit `git-apply-cached-3way-v1` policy. The plan ID is SHA-256 of its compact, sorted-key ASCII JSON encoding. For supported commits, Git generates a binary full-index diff and applies it to a private index with three-way fallback. Synthetic commits use fixed author/committer identities and timestamps; the original worktree and Git metadata are not written. This policy is not semantically identical to cherry-pick, a rebase, or merge reconstruction. Merge commits require an explicit one-based parent. Git takes the difference from that parent to the merge tree, and the selected parent number contributes to the plan ID. A root change uses its diff against the empty tree.
 
+The engine represents each ordered item as an `ApplyCommitDiff` operation.
+This limited type does not represent cherry-picks, reverts, patches or merge
+reconstruction. Mainline selections remain keyed by commit, so repeating a
+commit with a selected mainline is rejected instead of guessing per-operation
+semantics.
+
 Private objects are deleted at return unless the user explicitly exports a pack. The pack contains the constructed commit and all objects reachable from it, including its base ancestry; it can therefore contain private history and must be reviewed before sharing. Unrelated refs are not intentionally exported. If a user-selected reference commit is supplied, compare its tree to the resulting tree: matching is `EXACT_TREE_MATCH`, differing is `RECONSTRUCTED_WITH_LIMITATIONS`; failure before comparison is `PARTIAL_REFERENCE`. Without a selected reference the quality is `UNAVAILABLE_REFERENCE`. Equality of trees does not prove equality of histories or of all behavior. Global snapshot atomicity, additional operations, arbitrary merge semantics and broad security verification remain open.

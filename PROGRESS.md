@@ -255,3 +255,13 @@ network none, nonroot, read-only root and input, all capabilities dropped,
 no-new-privileges, seccomp, 1 GiB memory, two CPUs and 128 processes.
 Offline hash-pinned dependencies, Ruff, mypy and pytest passed (113 passed,
 1 skipped). This does not verify the web test or adversarial container isolation.
+
+Head a477ed8 passed Planning 52465647653 and Foundation 52465647491,
+including the Python and TypeScript shared contract/vector checks. Added an
+internal typed `ApplyCommitDiff` operation used by canonicalization and replay;
+this does not implement other change types or operation-specific repeated
+merge mainlines. Isolated offline Ruff, mypy and pytest passed (113 passed,
+1 skipped) with the same image and limits described above. Snapshot manifest
+`9817091ffcefd5174796527b0261085a5d18dcadd98ebcdf4c58a5df7adb6d8c`,
+runner `93ef2d3b63fc38cd1feab5924a8124815d7eddab33f371d5d740596bd710b760`.
+Hosted CI for the operation-model changes remains pending.

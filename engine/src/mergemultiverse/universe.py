@@ -14,6 +14,15 @@ from mergemultiverse.history import HistoryError, _git, _isolated_metadata
 
 
 @dataclass(frozen=True)
+class ApplyCommitDiff:
+    """One explicit commit-diff operation; this is not a cherry-pick or merge."""
+
+    commit: str
+    mainline: int | None = None
+    kind: str = field(default="apply_commit_diff", init=False)
+
+
+@dataclass(frozen=True)
 class UniversePlan:
     repository_id: str
     base: str
@@ -48,13 +57,17 @@ class UniversePlan:
                 raise HistoryError("Repeated merge changes require operation-specific mainlines.")
             selected.add(commit)
 
-    def canonical_bytes(self) -> bytes:
+    @property
+    def operations(self) -> tuple[ApplyCommitDiff, ...]:
         mainlines = dict(self.mainlines)
+        return tuple(ApplyCommitDiff(oid, mainlines.get(oid)) for oid in self.changes)
+
+    def canonical_bytes(self) -> bytes:
         data = {"version": self.version, "repository_id": self.repository_id, "base": self.base,
                 "reference": self.reference,
-                "operations": [{"kind": "apply_commit_diff", "commit": oid,
-                                **({"mainline": mainlines[oid]} if oid in mainlines else {})}
-                               for oid in self.changes],
+                "operations": [{"kind": op.kind, "commit": op.commit,
+                                **({"mainline": op.mainline} if op.mainline is not None else {})}
+                               for op in self.operations],
                 "policy": self.policy}
         return json.dumps(data, sort_keys=True, separators=(",", ":"),
                           ensure_ascii=True).encode("ascii")
@@ -166,8 +179,8 @@ def construct_universe(
                               else "UNAVAILABLE_REFERENCE")
         run(shadow, "read-tree", base, object_dir=objects)
         current = base
-        mainlines = dict(plan.mainlines)
-        for index, change in enumerate(plan.changes):
+        for index, operation in enumerate(plan.operations):
+            change = operation.commit
             if time.monotonic() > deadline:
                 return UniverseResult(
                     plan.identity, plan, "failed", None, None, index,
@@ -178,7 +191,7 @@ def construct_universe(
                            object_dir=objects).decode("ascii").split()
             if not parents or any(not re.fullmatch(r"[a-f0-9]{40}", oid) for oid in parents):
                 raise HistoryError("Invalid or unavailable change commit.")
-            parent = mainlines.get(change)
+            parent = operation.mainline
             if len(parents) == 1 and parent is None:
                 diff_base = ("--root", parents[0])
             elif len(parents) == 2 and parent is None:
