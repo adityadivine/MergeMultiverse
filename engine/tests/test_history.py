@@ -153,10 +153,13 @@ def test_old_git_is_rejected(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
     git(tmp_path, "init")
     actual = history._git
 
-    def fake_git(root: Path, *args: str, object_dir: Path | None = None) -> bytes:
+    def fake_git(
+        root: Path, *args: str, object_dir: Path | None = None,
+        synthetic: bool = False, deadline: float | None = None,
+    ) -> bytes:
         if args == ("--version",):
             return b"git version 2.35.1\n"
-        return actual(root, *args, object_dir=object_dir)
+        return actual(root, *args, object_dir=object_dir, synthetic=synthetic, deadline=deadline)
 
     monkeypatch.setattr(history, "_git", fake_git)
     with pytest.raises(HistoryError, match="2.36"):
@@ -490,3 +493,4 @@ def test_expired_snapshot_deadline(tmp_path: Path) -> None:
     with pytest.raises(HistoryError, match="snapshot inspection limit"):
         with history._isolated_metadata(tmp_path, deadline=history.time.monotonic() - 1):
             pytest.fail("Expired snapshot must not yield a repository.")
+
