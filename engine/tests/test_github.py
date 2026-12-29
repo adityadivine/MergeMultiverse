@@ -216,3 +216,72 @@ def test_fetch_program_builds_only_fixed_host_history_url(
     result = json.loads(capsys.readouterr().out)
     assert result["has_next"] is True
     assert "untrusted.invalid" not in json.dumps(result)
+
+
+def test_default_branch_resolution_pins_observed_commit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    requests: list[dict] = []
+    metadata = {"id": 42, "full_name": "owner/repo", "default_branch": "release/2026",
+                "archived": False}
+
+    def fake_run(args: list, **kwargs: object) -> subprocess.CompletedProcess:
+        request = json.loads(kwargs["input"])
+        requests.append(request)
+        response = {"sha": "c" * 40} if request.get("operation") == "resolve" else metadata
+        return subprocess.CompletedProcess(args, 0, envelope(response))
+
+    monkeypatch.setattr(github.subprocess, "run", fake_run)
+    result = CliRunner().invoke(app, ["github-default", "owner", "repo"])
+    assert result.exit_code == 0, result.output
+    data = json.loads(result.output)
+    assert data["branch"] == "release/2026" and data["commit"] == "c" * 40
+    assert data["source_url"].endswith("/commits/release%2F2026")
+    assert requests[1]["ref"] == "release/2026"
+
+
+def test_default_branch_invalid_name_never_resolves(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[object] = []
+    metadata = {"id": 42, "full_name": "owner/repo", "default_branch": "main/../secret",
+                "archived": False}
+
+    def fake_run(args: list, **kwargs: object) -> subprocess.CompletedProcess:
+        calls.append(args)
+        return subprocess.CompletedProcess(args, 0, envelope(metadata))
+
+    monkeypatch.setattr(github.subprocess, "run", fake_run)
+    with pytest.raises(github.GitHubError, match="not supported"):
+        github.public_default_commit("owner", "repo")
+    assert len(calls) == 1
+
+
+def test_fetch_program_encodes_default_branch_as_one_segment(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    class Response:
+        headers: dict[str, str] = {}
+
+        def __enter__(self) -> "Response":
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            pass
+
+        def read(self, maximum: int) -> bytes:
+            return b"{}"
+
+    class Opener:
+        def open(self, request: urllib.request.Request, timeout: int) -> Response:
+            assert request.full_url == (
+                "https://api.github.com/repos/owner/repo/commits/release%2F2026"
+            )
+            return Response()
+
+    monkeypatch.setattr(urllib.request, "build_opener", lambda *args: Opener())
+    request = {"operation": "resolve", "owner": "owner", "name": "repo",
+               "ref": "release/2026"}
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(request)))
+    exec(github._FETCH, {})  # Fixed first-party fetch program; the opener is a fixture.
+    assert base64.b64decode(json.loads(capsys.readouterr().out)["body"]) == b"{}"

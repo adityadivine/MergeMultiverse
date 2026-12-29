@@ -81,3 +81,16 @@ def github_history(owner: str, name: str, sha: str, page: int = 1, limit: int = 
         typer.echo(f"GitHub history unavailable: {exc}", err=True)
         raise typer.Exit(1) from exc
     typer.echo(json.dumps(asdict(result)))
+
+
+@app.command("github-default")
+def github_default(owner: str, name: str) -> None:
+    """Resolve a public GitHub repository's observed default branch to a commit."""
+    from mergemultiverse.github import GitHubError, public_default_commit
+
+    try:
+        result = public_default_commit(owner, name)
+    except GitHubError as exc:
+        typer.echo(f"GitHub default branch unavailable: {exc}", err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(json.dumps(asdict(result)))

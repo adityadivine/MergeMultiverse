@@ -24,3 +24,6 @@ The in-progress public GitHub metadata adapter uses validated owner/repository c
 
 
 The public GitHub history preview accepts only a full lowercase SHA-1 anchor and bounded page/size values. It treats pagination header links as a next-page signal only and reconstructs all requests on the fixed API host; it does not follow supplied link targets. A full page without a next link remains potentially incomplete. Fixture and network-disabled tests have passed, but live API behavior, remote acquisition and authenticated access are not verified.
+
+
+Public default-branch resolution fetches metadata and then resolves the observed branch as a percent-encoded path segment on the same fixed API host. Unsupported branch names fail closed. The two requests are not atomic: a branch may move between them, and both retrieval times are recorded. No live API execution has been verified.

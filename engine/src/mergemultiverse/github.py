@@ -10,7 +10,7 @@ import subprocess
 import sys
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 MAX_RESPONSE = 2 * 1024 * 1024
 
@@ -43,6 +43,8 @@ try:
     if request_data.get("operation") == "history":
         url += "/commits?" + urllib.parse.urlencode({"sha": request_data["sha"],
             "per_page": request_data["limit"], "page": request_data["page"]})
+    elif request_data.get("operation") == "resolve":
+        url += "/commits/" + urllib.parse.quote(request_data["ref"], safe="")
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
     request = urllib.request.Request(url, headers={"User-Agent": "MergeMultiverse/0.1",
         "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"})
@@ -223,3 +225,34 @@ def public_history(
     response = _fetch({"operation": "history", "owner": owner, "name": name,
                        "sha": sha, "page": page, "limit": limit})
     return _decode_history(owner, name, sha, page, limit, response)
+
+
+@dataclass(frozen=True)
+class PublicDefaultCommit:
+    branch: str
+    commit: str
+    metadata_retrieved_at: str
+    retrieved_at: str
+    source_url: str
+
+
+def public_default_commit(owner: str, name: str) -> PublicDefaultCommit:
+    """Resolve the observed public default branch to a commit without fallback."""
+    metadata = public_repository(owner, name)
+    branch = metadata.default_branch
+    if (not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9._/-]{0,254}", branch)
+            or ".." in branch or any(part in {"", ".", ".."} for part in branch.split("/"))
+            or branch.endswith((".", ".lock"))):
+        raise GitHubError("Default branch name is not supported.")
+    response = _fetch({"operation": "resolve", "owner": owner, "name": name, "ref": branch})
+    try:
+        data, _ = _decode_envelope(response)
+        payload = json.loads(data)
+        commit = payload.get("sha") if isinstance(payload, dict) else None
+        if not isinstance(commit, str) or not re.fullmatch(r"[a-f0-9]{40}", commit):
+            raise ValueError("Invalid commit")
+    except (ValueError, TypeError, RecursionError) as exc:
+        raise GitHubError("GitHub returned an invalid default-branch commit.") from exc
+    url = f"https://api.github.com/repos/{owner}/{name}/commits/{quote(branch, safe='')}"
+    return PublicDefaultCommit(branch, commit, metadata.retrieved_at,
+                               datetime.now(UTC).isoformat(), url)
