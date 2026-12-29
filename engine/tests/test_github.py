@@ -588,3 +588,17 @@ def test_snapshot_request_budget(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(github.GitHubError, match="budget exceeded"):
         github.acquire_verified_snapshot("owner", "repo", "a" * 40)
     assert len(calls) == 32
+
+
+def test_snapshot_cli_does_not_print_blob_contents(monkeypatch: pytest.MonkeyPatch) -> None:
+    sha = "a" * 40
+    snapshot = github.VerifiedSnapshot(sha, (), (("b" * 40, b"private content"),), 15)
+    monkeypatch.setattr(github, "acquire_verified_snapshot", lambda *args: snapshot)
+    output = CliRunner().invoke(app, ["github-snapshot", "owner", "repo", sha])
+    assert output.exit_code == 0, output.output
+    assert "private content" not in output.output
+    data = json.loads(output.output)
+    assert data["blob_count"] == 1
+    assert data["total_blob_bytes"] == 15
+    assert data["commit_ancestry_acquired"] is False
+    assert data["gitlinks_acquired"] is False
