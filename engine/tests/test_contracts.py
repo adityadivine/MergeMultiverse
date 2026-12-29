@@ -59,3 +59,14 @@ def test_shared_change_description_contract() -> None:
     assert not validator.is_valid({**example, "version": "2"})
     assert not validator.is_valid({**example, "patch_sha256": "a" * 63})
     assert not validator.is_valid({**example, "affected_paths": ["a"] * 1001})
+
+
+def test_shared_universe_result_contract() -> None:
+    schema = json.loads((ROOT / "schemas/universe-result-v1.json").read_text(encoding="utf-8"))
+    example = json.loads((ROOT / "examples/universe-result-v1.json").read_text(encoding="utf-8"))
+    Draft202012Validator.check_schema(schema)
+    validator = Draft202012Validator(schema)
+    assert validator.is_valid(example)
+    assert not validator.is_valid({**example, "status": "conflict"})
+    assert not validator.is_valid({**example, "commit": None})
+    assert not validator.is_valid({**example, "version": "2"})

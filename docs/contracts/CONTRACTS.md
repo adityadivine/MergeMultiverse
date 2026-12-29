@@ -39,3 +39,9 @@ repository UUID corresponds to the selected local repository.
 verify the change digest, selected parent, path safety, repository identity or
 Git object existence; consumers need semantic checks before trusting imported
 descriptions. It is not yet a complete portable change or investigation model.
+
+`universe-result-v1.json` describes CLI construction output. It identifies a
+separately retained canonical plan by digest and distinguishes a constructed
+tree from conflicts, unsupported operations, cancellation and failure. Result
+objects do not embed the input plan. The schema checks basic status consistency,
+not Git object existence, conflict-path safety or the truth of reference quality.

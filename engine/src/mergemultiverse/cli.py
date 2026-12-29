@@ -278,7 +278,7 @@ def universe_build(
     except (OSError, UnicodeError, ValueError) as exc:
         typer.echo(f"Universe unavailable: {type(exc).__name__}", err=True)
         raise typer.Exit(1) from exc
-    typer.echo(json.dumps(asdict(result)))
+    typer.echo(json.dumps(result.to_portable()))
     if result.status != "constructed":
         raise typer.Exit(1)
 
@@ -302,6 +302,6 @@ def universe_build_plan(
     except (OSError, UnicodeError, ValueError) as exc:
         typer.echo(f"Universe unavailable: {type(exc).__name__}", err=True)
         raise typer.Exit(1) from exc
-    typer.echo(json.dumps(asdict(result)))
+    typer.echo(json.dumps(result.to_portable()))
     if result.status != "constructed":
         raise typer.Exit(1)

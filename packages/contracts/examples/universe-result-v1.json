@@ -1,0 +1,14 @@
+{
+  "version": "1",
+  "plan_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "status": "constructed",
+  "tree": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "commit": "cccccccccccccccccccccccccccccccccccccccc",
+  "failed_operation": null,
+  "limitation": "Synthetic example; runtime behavior is not tested.",
+  "git_version": "git version 2.39.5",
+  "reference_quality": "UNAVAILABLE_REFERENCE",
+  "objects_persisted": false,
+  "conflicts": [],
+  "failure_kind": null
+}

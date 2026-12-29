@@ -4,6 +4,7 @@ from pathlib import Path
 from threading import Event
 
 import pytest
+from jsonschema import Draft202012Validator
 from typer.testing import CliRunner
 
 from mergemultiverse.cli import app
@@ -11,6 +12,13 @@ from mergemultiverse.history import HistoryError
 from mergemultiverse.universe import UniversePlan, construct_universe
 
 REPOSITORY_ID = "f6e2e1c4-93ba-4591-81ca-35c5594beabd"
+
+
+def check_result_contract(result: object) -> None:
+    schema = (Path(__file__).resolve().parents[2] / "packages" / "contracts" / "schemas"
+              / "universe-result-v1.json")
+    validator = Draft202012Validator(json.loads(schema.read_text(encoding="utf-8")))
+    validator.validate(result)
 
 
 def git(root: Path, *args: str) -> str:
@@ -51,6 +59,7 @@ def test_independent_replays_have_same_tree_and_distinct_history(tmp_path: Path)
     ba = UniversePlan(REPOSITORY_ID, base, (b, a), reference)
     result_ab = construct_universe(tmp_path, ab)
     result_ba = construct_universe(tmp_path, ba)
+    check_result_contract(result_ab.to_portable())
     assert result_ab.status == result_ba.status == "constructed"
     assert result_ab.failure_kind is None
     assert result_ab.tree == result_ba.tree == expected_tree
@@ -85,6 +94,7 @@ def test_conflict_is_not_reported_as_constructed(tmp_path: Path) -> None:
     git(tmp_path, "commit", "-am", "B")
     b = git(tmp_path, "rev-parse", "HEAD")
     result = construct_universe(tmp_path, UniversePlan(REPOSITORY_ID, base, (a, b)))
+    check_result_contract(result.to_portable())
     assert result.status == "conflict"
     assert result.failure_kind == "index_conflict"
     assert result.failed_operation == 1
@@ -118,6 +128,7 @@ def test_git_resource_failures_are_not_conflicts(
 
     monkeypatch.setattr(universe, "_git", fake_git)
     result = construct_universe(tmp_path, UniversePlan(REPOSITORY_ID, base, (change,)))
+    check_result_contract(result.to_portable())
     assert result.status == "failed" and result.failure_kind == failure_kind
     assert result.conflicts == () and result.tree is None and result.commit is None
 
@@ -144,6 +155,7 @@ def test_cancellation_preserves_source_and_does_not_export(
     destination = tmp_path / "universe.pack"
     result = construct_universe(repository, UniversePlan(REPOSITORY_ID, base, ()),
                                 pack_path=destination, cancel=cancel)
+    check_result_contract(result.to_portable())
     assert result.status == "cancelled" and result.failure_kind == "cancelled"
     assert result.tree is None and result.commit is None and not destination.exists()
     assert result.reference_quality == "UNAVAILABLE_REFERENCE"
@@ -177,6 +189,7 @@ def test_merge_changes_are_rejected_without_guessing_a_mainline(tmp_path: Path) 
     git(tmp_path, "merge", "--no-ff", "--no-edit", "side")
     merge = git(tmp_path, "rev-parse", "HEAD")
     result = construct_universe(tmp_path, UniversePlan(REPOSITORY_ID, base, (merge,), merge))
+    check_result_contract(result.to_portable())
     assert result.status == "unsupported"
     assert result.failure_kind == "unsupported_operation"
     assert result.reference_quality == "PARTIAL_REFERENCE"

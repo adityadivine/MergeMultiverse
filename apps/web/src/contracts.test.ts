@@ -8,6 +8,8 @@ import planExample from '../../../packages/contracts/examples/universe-plan-v1.j
 import planVector from '../../../packages/contracts/examples/universe-plan-v1-vector.json';
 import changeSchema from '../../../packages/contracts/schemas/change-description-v1.json';
 import changeExample from '../../../packages/contracts/examples/change-description-v1.json';
+import resultSchema from '../../../packages/contracts/schemas/universe-result-v1.json';
+import resultExample from '../../../packages/contracts/examples/universe-result-v1.json';
 
 describe('capabilities contract', () => {
   it('accepts the shared example and rejects invalid versions and duplicate capabilities', () => {
@@ -54,5 +56,15 @@ describe('change description contract', () => {
     expect(validate({...changeExample, version:'2'})).toBe(false);
     expect(validate({...changeExample, patch_sha256:'a'.repeat(63)})).toBe(false);
     expect(validate({...changeExample, affected_paths:Array(1001).fill('a')})).toBe(false);
+  });
+});
+
+describe('universe result contract', () => {
+  it('rejects contradictory statuses and invalid versions', () => {
+    const validate = new Ajv2020({strict:true}).compile(resultSchema);
+    expect(validate(resultExample)).toBe(true);
+    expect(validate({...resultExample, status:'conflict'})).toBe(false);
+    expect(validate({...resultExample, commit:null})).toBe(false);
+    expect(validate({...resultExample, version:'2'})).toBe(false);
   });
 });

@@ -331,3 +331,14 @@ using the previously recorded image and limits. Manifest
 `2ea358d11d9f4a420bcab6b9bc7d83baabd357ee6c22cbe7d731eca4b9a84bd0`,
 runner `343fd018197983c147e0892a7613c47aadf04c8cfa16fe4a464030c06e5c19e7`.
 Hosted CI pending; no full hostile-repository security claim is made.
+
+Head 73f7d6b passed Foundation 52468867676 and Planning 52468867650.
+Added the versioned universe-result contract and made construction CLI output
+use it; actual constructed, conflict, failure, unsupported and cancelled
+engine results are checked against the schema. The result references a plan ID
+and does not embed its plan. Offline isolated Ruff, mypy and pytest passed
+(123 passed, 1 skipped); manifest
+`6530f037903d55499d7ff4dd5c3faf2c73bc53f1e1f017755fcb038858003601`,
+runner `4fb3e2622a3e8cc792385269b7ea2673c9faf554ac00451a2c1075ba16d085e7`.
+Same image, preflight and limits as above. Hosted TypeScript and exact-head
+checks remain pending; this contract does not validate Git object existence.

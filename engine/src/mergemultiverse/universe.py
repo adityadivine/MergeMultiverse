@@ -6,7 +6,7 @@ import json
 import os
 import re
 import time
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from threading import Event
 from uuid import UUID
@@ -189,6 +189,16 @@ class UniverseResult:
     objects_persisted: bool = False
     conflicts: tuple[ConflictEntry, ...] = ()
     failure_kind: str | None = None
+
+    def to_portable(self) -> dict[str, object]:
+        """Return a versioned result; the separately retained plan supplies inputs."""
+        return {"version": "1", "plan_id": self.plan_id, "status": self.status,
+                "tree": self.tree, "commit": self.commit,
+                "failed_operation": self.failed_operation, "limitation": self.limitation,
+                "git_version": self.git_version, "reference_quality": self.reference_quality,
+                "objects_persisted": self.objects_persisted,
+                "conflicts": [asdict(entry) for entry in self.conflicts],
+                "failure_kind": self.failure_kind}
 
 
 def _oid(raw: bytes) -> str:

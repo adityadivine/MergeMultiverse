@@ -48,4 +48,6 @@ Universe preview (M03): `uv run --locked mergemultiverse universe-build /path/to
 
 An existing v1 JSON plan can be constructed with `uv run --locked mergemultiverse universe-build-plan /path/to/repository plan.json`. The plan is limited to 64 KiB and rejects unknown or duplicate fields. See `packages/contracts/examples/universe-plan-v1.json` for the supported commit-diff format; its repository UUID is supplied by the caller and is not independently bound to the selected repository.
 
+Construction commands emit versioned `universe-result-v1` JSON containing the plan ID, not the input plan itself; retain the plan separately for reproducibility. A portable result does not prove that referenced Git objects remain available.
+
 Inspect a change with `uv run --locked mergemultiverse change-describe /path/to/repository REPOSITORY_UUID COMMIT_SHA`. For a merge, add `--mainline PARENT_NUMBER`. The result includes the selected base and parents, diff digest, bounded affected paths and explicit limitations; those paths may disclose private names.
