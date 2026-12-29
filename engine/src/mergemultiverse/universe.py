@@ -1,6 +1,8 @@
 """Construct bounded alternative trees in an isolated temporary Git index."""
 from __future__ import annotations
 
+import base64
+import binascii
 import hashlib
 import json
 import os
@@ -144,6 +146,136 @@ class UniversePlan:
 
 
 @dataclass(frozen=True)
+class ApplyPatch:
+    """An explicitly supplied patch; it is not a cherry-pick or merge."""
+
+    content: bytes
+    kind: str = field(default="apply_patch", init=False)
+
+
+@dataclass(frozen=True)
+class UniversePlanV2:
+    """A bounded ordered mix of pinned commit diffs and supplied patch bytes."""
+
+    repository_id: str
+    base: str
+    operations: tuple[ApplyCommitDiff | ApplyPatch, ...]
+    reference: str | None = None
+    version: str = field(default="2", init=False)
+    policy: str = field(default="git-apply-cached-3way-v1", init=False)
+
+    def __post_init__(self) -> None:
+        UniversePlan(self.repository_id, self.base, (), self.reference)
+        if len(self.operations) > 30:
+            raise HistoryError("A universe supports at most 30 changes.")
+        for operation in self.operations:
+            if isinstance(operation, ApplyCommitDiff):
+                UniversePlan(self.repository_id, self.base, (operation.commit,), self.reference,
+                             operation_mainlines=((1, operation.mainline),)
+                             if operation.mainline is not None else ())
+            elif isinstance(operation, ApplyPatch):
+                if (not isinstance(operation.content, bytes)
+                        or not 1 <= len(operation.content) <= 32768):
+                    raise HistoryError("Patch size must be between 1 and 32768 bytes.")
+            else:
+                raise HistoryError("Unsupported universe plan operation.")
+        if len(self.canonical_bytes()) > 65536:
+            raise HistoryError("Universe plan exceeds the size limit.")
+
+    def canonical_bytes(self) -> bytes:
+        operations: list[dict[str, object]] = []
+        for op in self.operations:
+            if isinstance(op, ApplyCommitDiff):
+                item: dict[str, object] = {"kind": op.kind, "commit": op.commit}
+                if op.mainline is not None:
+                    item["mainline"] = op.mainline
+            else:
+                item = {"kind": op.kind,
+                        "patch_base64": base64.b64encode(op.content).decode("ascii")}
+            operations.append(item)
+        data = {"version": self.version, "repository_id": self.repository_id, "base": self.base,
+                "reference": self.reference, "operations": operations, "policy": self.policy}
+        return json.dumps(data, sort_keys=True, separators=(",", ":"),
+                          ensure_ascii=True).encode("ascii")
+
+    @property
+    def identity(self) -> str:
+        return hashlib.sha256(self.canonical_bytes()).hexdigest()
+
+    @classmethod
+    def from_json(cls, payload: bytes) -> UniversePlanV2:
+        if len(payload) > 65536:
+            raise HistoryError("Universe plan exceeds the size limit.")
+
+        def unique(pairs: list[tuple[str, object]]) -> dict[str, object]:
+            result: dict[str, object] = {}
+            for key, value in pairs:
+                if key in result:
+                    raise HistoryError("Duplicate universe plan field.")
+                result[key] = value
+            return result
+
+        try:
+            data = json.loads(payload, object_pairs_hook=unique)
+        except (UnicodeError, ValueError, RecursionError) as exc:
+            raise HistoryError("Invalid universe plan JSON.") from exc
+        if not isinstance(data, dict) or set(data) != {
+            "version", "repository_id", "base", "reference", "operations", "policy"
+        }:
+            raise HistoryError("Invalid universe plan fields.")
+        if data["version"] != "2" or data["policy"] != "git-apply-cached-3way-v1":
+            raise HistoryError("Unsupported universe plan version or policy.")
+        repo, base, reference, raw = (
+            data["repository_id"], data["base"], data["reference"], data["operations"]
+        )
+        if (not isinstance(repo, str) or not isinstance(base, str)
+                or (reference is not None and not isinstance(reference, str))
+                or not isinstance(raw, list) or len(raw) > 30):
+            raise HistoryError("Invalid universe plan values.")
+        operations: list[ApplyCommitDiff | ApplyPatch] = []
+        for item in raw:
+            if not isinstance(item, dict):
+                raise HistoryError("Invalid universe plan operation.")
+            if (item.get("kind") == "apply_commit_diff" and set(item) in (
+                    {"kind", "commit"}, {"kind", "commit", "mainline"})
+                    and isinstance(item.get("commit"), str)):
+                parent = item.get("mainline")
+                if "mainline" in item and (type(parent) is not int or not 1 <= parent <= 1000):
+                    raise HistoryError("Invalid universe plan mainline.")
+                operations.append(ApplyCommitDiff(item["commit"], parent))
+            elif (item.get("kind") == "apply_patch" and set(item) == {"kind", "patch_base64"}
+                    and isinstance(item.get("patch_base64"), str)):
+                try:
+                    encoded = item["patch_base64"].encode("ascii")
+                    decoded = base64.b64decode(encoded, validate=True)
+                except (UnicodeError, ValueError, binascii.Error) as exc:
+                    raise HistoryError("Invalid patch encoding.") from exc
+                if base64.b64encode(decoded) != encoded:
+                    raise HistoryError("Patch encoding must be canonical base64.")
+                operations.append(ApplyPatch(decoded))
+            else:
+                raise HistoryError("Invalid universe plan operation.")
+        return cls(repo, base, tuple(operations), reference)
+
+
+def load_universe_plan(payload: bytes) -> UniversePlan | UniversePlanV2:
+    """Select a supported plan version; each parser verifies duplicate fields."""
+    if len(payload) > 65536:
+        raise HistoryError("Universe plan exceeds the size limit.")
+    try:
+        data = json.loads(payload)
+    except (UnicodeError, ValueError, RecursionError) as exc:
+        raise HistoryError("Invalid universe plan JSON.") from exc
+    if not isinstance(data, dict):
+        raise HistoryError("Invalid universe plan fields.")
+    if data.get("version") == "1":
+        return UniversePlan.from_json(payload)
+    if data.get("version") == "2":
+        return UniversePlanV2.from_json(payload)
+    raise HistoryError("Unsupported universe plan version or policy.")
+
+
+@dataclass(frozen=True)
 class ConflictEntry:
     path: str
     stage: int
@@ -178,7 +310,7 @@ def _conflict_entries(raw: bytes) -> tuple[ConflictEntry, ...]:
 @dataclass(frozen=True)
 class UniverseResult:
     plan_id: str
-    plan: UniversePlan
+    plan: UniversePlan | UniversePlanV2
     status: str
     tree: str | None
     commit: str | None
@@ -209,7 +341,7 @@ def _oid(raw: bytes) -> str:
 
 
 def construct_universe(
-    repository: Path, plan: UniversePlan, *, pack_path: Path | None = None,
+    repository: Path, plan: UniversePlan | UniversePlanV2, *, pack_path: Path | None = None,
     cancel: Event | None = None,
 ) -> UniverseResult:
     """Apply root, single-parent or selected merge-parent diffs to a private index.
@@ -229,7 +361,8 @@ def construct_universe(
 
 
 def _construct_universe(
-    repository: Path, plan: UniversePlan, *, pack_path: Path | None, cancel: Event | None,
+    repository: Path, plan: UniversePlan | UniversePlanV2, *,
+    pack_path: Path | None, cancel: Event | None,
 ) -> UniverseResult:
     root = repository.resolve()
     if not root.is_dir():
@@ -270,34 +403,40 @@ def _construct_universe(
         run(shadow, "read-tree", base, object_dir=objects)
         current = base
         for index, operation in enumerate(plan.operations):
-            change = operation.commit
             if time.monotonic() > deadline:
                 return UniverseResult(
                     plan.identity, plan, "failed", None, None, index,
                     "Construction time budget exceeded.", version, incomplete_quality,
                     failure_kind="budget_exceeded",
                 )
-            parents = run(shadow, "rev-list", "--parents", "--max-count=1", change,
-                           object_dir=objects).decode("ascii").split()
-            if not parents or any(not re.fullmatch(r"[a-f0-9]{40}", oid) for oid in parents):
-                raise HistoryError("Invalid or unavailable change commit.")
-            parent = operation.mainline
-            if len(parents) == 1 and parent is None:
-                diff_base = ("--root", parents[0])
-            elif len(parents) == 2 and parent is None:
-                diff_base = (parents[1], parents[0])
-            elif len(parents) > 2 and parent is not None and parent < len(parents):
-                diff_base = (parents[parent], parents[0])
+            if isinstance(operation, ApplyPatch):
+                patch = operation.content
+                description = "patch " + hashlib.sha256(patch).hexdigest()
             else:
-                return UniverseResult(
-                    plan.identity, plan, "unsupported", None, None, index,
-                    "Merges require a valid explicit mainline; other changes must not specify one.",
-                    version, incomplete_quality,
-                    failure_kind="unsupported_operation",
-                )
-            patch = run(shadow, "diff-tree", "--binary", "--full-index", "--no-renames",
-                         "--no-ext-diff", "--no-textconv", "-r", "-p", "--no-commit-id", *diff_base,
-                         object_dir=objects)
+                change = operation.commit
+                parents = run(shadow, "rev-list", "--parents", "--max-count=1", change,
+                              object_dir=objects).decode("ascii").split()
+                if not parents or any(not re.fullmatch(r"[a-f0-9]{40}", oid) for oid in parents):
+                    raise HistoryError("Invalid or unavailable change commit.")
+                parent = operation.mainline
+                if len(parents) == 1 and parent is None:
+                    diff_base = ("--root", parents[0])
+                elif len(parents) == 2 and parent is None:
+                    diff_base = (parents[1], parents[0])
+                elif len(parents) > 2 and parent is not None and parent < len(parents):
+                    diff_base = (parents[parent], parents[0])
+                else:
+                    return UniverseResult(
+                        plan.identity, plan, "unsupported", None, None, index,
+                        "Merges require a valid explicit mainline; "
+                        "other changes must not specify one.",
+                        version, incomplete_quality,
+                        failure_kind="unsupported_operation",
+                    )
+                patch = run(shadow, "diff-tree", "--binary", "--full-index", "--no-renames",
+                            "--no-ext-diff", "--no-textconv", "-r", "-p", "--no-commit-id",
+                            *diff_base, object_dir=objects)
+                description = change
             if patch:
                 patch_file = shadow / "universe.patch"
                 patch_file.write_bytes(patch)
@@ -333,7 +472,7 @@ def _construct_universe(
                     )
             tree = _oid(run(shadow, "write-tree", object_dir=objects))
             current = _oid(run(shadow, "commit-tree", tree, "-p", current, "-m",
-                                f"Replay {change}", object_dir=objects, synthetic=True))
+                                f"Replay {description}", object_dir=objects, synthetic=True))
         tree = _oid(run(shadow, "rev-parse", "--verify", "--end-of-options",
                          f"{current}^{{tree}}", object_dir=objects))
         quality = ("UNAVAILABLE_REFERENCE" if reference_tree is None else

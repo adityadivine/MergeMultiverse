@@ -49,3 +49,10 @@ the direct Git child. It does not interrupt an individual filesystem operation,
 and cancellation is not evidence of isolation against a malicious kernel or
 arbitrary subprocess trees. Pack destination paths still require a trusted,
 nonconcurrently modified parent directory.
+
+V2 plans may contain caller-supplied patch bytes. They are bounded and applied
+only to the private Git index with isolated Git configuration; malformed and
+path-escaping patch fixtures must fail closed. Git processes complex untrusted
+patch data, so these checks do not establish safety for hostile repositories or
+patches. Base64 is encoding, not redaction: plans and resulting packs can contain
+private source material and must be reviewed before sharing.

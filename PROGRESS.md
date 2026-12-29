@@ -380,3 +380,31 @@ are not globally atomic; do not use with untrusted or concurrently modified
 repositories or untrusted pack-parent directories. A hard aggregate replay
 disk quota and comprehensive hostile-repository audit remain release work.
 The result is evidence of tree construction, not build or runtime behavior.
+
+## M03 full change-semantics follow-up
+
+PR #4 was squash-merged at `4b42601` after head d765217 passed Foundation
+52469851597 and Planning 52469851582. The earlier acceptance review covered
+the commit-diff milestone gate, not every change type in the product
+specification. The maintainer requested that the remaining M03 work be done
+first. This follow-up is based on main in `feat/m03-change-semantics` and must
+not rewrite the existing squash commit. M04 PR #5 remains draft and stacked.
+
+Added v2 plans combining pinned commit diffs and explicitly supplied patch
+bytes. Plans are limited to 65,536 bytes, patches to 32,768 bytes, and include
+canonical base64 in the plan identity. The CLI imports v1 or v2 plans. Git
+fixtures exercise mixed replay, deterministic identities, invalid inputs and
+path-escaping patches. This does not establish PR provenance, implement actual
+merge reconstruction or revert semantics, or make hostile input safe.
+
+The initial isolated snapshot stopped at Ruff for two long lines; corrected
+before rerunning. Offline Ruff, mypy and pytest then passed (128 passed,
+1 skipped) on Python 3.13 Bookworm image digest
+`sha256:13fd93ea124518ab0c504b2eabd13e11d22706a958c82c0091b0399f22c2f82f`,
+with the prior source-free preflight, no network, nonroot, read-only root and
+input, all capabilities dropped, no-new-privileges, seccomp, 1 GiB memory,
+two CPUs and 128 processes. Manifest
+`1f6127d1c01950d7575465d76896202e1bb86ad74d375aae0bf994dfdae979ea`,
+runner `84e8365373b0b05eebf0f7a9d0140e1b199123b8b7ad56ffd03e0c76509b6dae`.
+Hosted CI and the TypeScript v2 schema check remain pending. M03 full
+change-semantics work is not yet complete.

@@ -19,11 +19,18 @@ Git versions. This is a commit-diff description, not a complete model for PRs,
 series, patches or branch transplantation.
 
 The engine represents each ordered item as an `ApplyCommitDiff` operation.
-This limited type does not represent cherry-picks, reverts, patches or merge
-reconstruction. Mainlines can be selected by commit or by one-based operation
+Plan v2 additionally supports explicitly supplied `ApplyPatch` bytes. Neither
+operation represents cherry-picks, reverts or merge reconstruction. Mainlines
+can be selected by commit or by one-based operation
 index. Commit-keyed selection rejects repeated commits; operation-indexed
 selection permits an explicit parent for each occurrence. The two forms cannot
 be mixed, and applying multiple diffs does not reconstruct the merge operation.
+
+Patch bytes are embedded in the versioned plan and bound to its identity. Git
+applies each patch to the isolated index under the same cached 3-way policy as
+commit diffs. A synthetic commit records the patch SHA-256 rather than a claimed
+historical commit identity. A patch may contain confidential text, and its source
+and authenticity are not established by the plan. No remote patch is fetched.
 
 Private objects are deleted at return unless the user explicitly exports a pack. The pack contains the constructed commit and all objects reachable from it, including its base ancestry; it can therefore contain private history and must be reviewed before sharing. Unrelated refs are not intentionally exported. If a user-selected reference commit is supplied, compare its tree to the resulting tree: matching is `EXACT_TREE_MATCH`, differing is `RECONSTRUCTED_WITH_LIMITATIONS`; failure before comparison is `PARTIAL_REFERENCE`. Without a selected reference the quality is `UNAVAILABLE_REFERENCE`. Equality of trees does not prove equality of histories or of all behavior. Global snapshot atomicity, additional operations, arbitrary merge semantics and broad security verification remain open.
 

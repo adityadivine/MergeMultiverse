@@ -10,6 +10,8 @@ import changeSchema from '../../../packages/contracts/schemas/change-description
 import changeExample from '../../../packages/contracts/examples/change-description-v1.json';
 import resultSchema from '../../../packages/contracts/schemas/universe-result-v1.json';
 import resultExample from '../../../packages/contracts/examples/universe-result-v1.json';
+import planV2Schema from '../../../packages/contracts/schemas/universe-plan-v2.json';
+import planV2Example from '../../../packages/contracts/examples/universe-plan-v2.json';
 
 describe('capabilities contract', () => {
   it('accepts the shared example and rejects invalid versions and duplicate capabilities', () => {
@@ -66,5 +68,15 @@ describe('universe result contract', () => {
     expect(validate({...resultExample, status:'conflict'})).toBe(false);
     expect(validate({...resultExample, commit:null})).toBe(false);
     expect(validate({...resultExample, version:'2'})).toBe(false);
+  });
+});
+
+describe('mixed-operation universe plan contract', () => {
+  it('validates the shared v2 example and rejects invalid patch fields', () => {
+    const validate = new Ajv2020({strict:true}).compile(planV2Schema);
+    expect(validate(planV2Example)).toBe(true);
+    expect(validate({...planV2Example, version:'1'})).toBe(false);
+    expect(validate({...planV2Example, operations:[{kind:'apply_patch'}]})).toBe(false);
+    expect(validate({...planV2Example, operations:[{kind:'apply_patch', patch_base64:'!'}]})).toBe(false);
   });
 });

@@ -45,3 +45,21 @@ separately retained canonical plan by digest and distinguishes a constructed
 tree from conflicts, unsupported operations, cancellation and failure. Result
 objects do not embed the input plan. The schema checks basic status consistency,
 not Git object existence, conflict-path safety or the truth of reference quality.
+
+## Universe plan v2: supplied patch operations
+
+The v2 schema adds `apply_patch` alongside `apply_commit_diff`. Each patch is
+embedded as canonical base64 of 1–32,768 bytes; the complete JSON input and
+canonical output are limited to 65,536 bytes and 30 operations. The plan ID is
+SHA-256 of compact, sorted-key ASCII JSON including the patch bytes. Identical
+content and semantic inputs yield the same ID; changing the patch changes the
+ID. The parser rejects duplicate/unknown fields and noncanonical base64 in
+addition to structural validation. Structural schema validation alone does not
+enforce all base64 and aggregate-byte requirements. Retained plans contain the
+actual patch, not merely a digest, and may include confidential source data.
+
+An `apply_patch` operation applies the supplied bytes with Git's cached 3-way
+policy. It does not assert authorship, repository membership, pull-request
+provenance, cherry-pick equivalence or merge reconstruction. Missing base blob
+objects, malformed patches and unsafe paths can cause failure or conflict;
+neither should be interpreted as a verified runtime result.
