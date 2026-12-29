@@ -13,3 +13,20 @@ Treat repositories, Git metadata and configuration, remote URLs, manifests, patc
 | AI evidence/tools | Prompt injection and unauthorized actions | Treat retrieved material as data, scope tool capabilities and require deterministic approvals; adversarial tests of the real orchestration path. |
 
 Risk acceptance, operating-system support and actual control effectiveness remain unverified until implementation and independent audit.
+
+
+## M02 history reader (in progress)
+
+The working-tree reader copies bounded Git metadata and objects into a temporary repository using POSIX descriptor-relative no-follow opens; it does not copy source Git configuration. It rejects alternate stores, symlinks, hard links, filesystem crossings, large snapshots and metadata that changes while being copied. Synthetic tests cover malformed source configuration, packed refs, shallow history, a symlink swap and a file mutation during copying. Windows and platforms lacking these APIs fail closed. The copy is not an atomic snapshot of the whole repository; concurrently changing refs and objects can still yield an incomplete or inconsistent view, and broader adversarial review remains outstanding. A bounded `git fsck --strict --full` now rejects corrupted object stores; a synthetic corrupted-object case is tested, but this does not prove complete safety against all malformed Git data. Do not use this preview with untrusted or concurrently modified repositories. Network safety of future remote acquisition remains unverified.
+
+
+The in-progress public GitHub metadata adapter uses validated owner/repository components, a fixed HTTPS API host, default TLS verification, disabled proxies and redirects, bounded response size and a 15-second subprocess deadline. Requests are anonymous unless `--authenticated` explicitly selects the local token environment variable; the token is sent via child stdin and the HTTPS authorization header, not arguments or returned fields. Its parser only exports selected metadata fields. Offline tests cover validation, rate-limit/error handling, malicious remote fields and the actual network-disabled failure path. A real GitHub API response and authenticated access have not been tested through the adapter; remote cloning is not implemented.
+
+
+The public GitHub history preview accepts only a full lowercase SHA-1 anchor and bounded page/size values. It treats pagination header links as a next-page signal only and reconstructs all requests on the fixed API host; it does not follow supplied link targets. A full page without a next link remains potentially incomplete. Fixture and network-disabled tests have passed, but live API behavior, remote acquisition and authenticated access are not verified.
+
+
+Public default-branch resolution fetches metadata and then resolves the observed branch as a percent-encoded path segment on the same fixed API host. Unsupported branch names fail closed. The two requests are not atomic: a branch may move between them, and both retrieval times are recorded. No live API execution has been verified.
+
+
+The token is validated before use and selected output fields are checked for accidental token inclusion. Redirects and proxies remain disabled for authenticated requests. These controls have fixture tests, not a live private-repository verification. Repository names, branch names and other selected metadata from an authenticated request may themselves be sensitive.

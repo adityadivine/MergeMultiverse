@@ -1,7 +1,179 @@
 # Progress
 
-M00 was squash-merged in PR #1 at `421ea70`; Planning checks run 52374991497 passed on the exact PR head. M01 is in progress on `feat/m01-monorepo-foundation`. This branch is based on that merge.
+M00 was squash-merged via PR #1 at `421ea70`. M01 was squash-merged via PR #2 at `e12ffb5`; foundation run 52376046276 and planning run 52376046340 passed on the final M01 PR head. Preliminary license inventory identified MPL-2.0 development dependency pathspec; license text and redistribution review remain open for release.
 
-The current M01 batch adds a React/TypeScript Vite foundation, Python CLI foundation, pinned pnpm and uv lockfiles, a shared capabilities schema and Python/TypeScript fixture validation, and a least-privilege CI workflow. The UI and CLI explicitly disclose that experiments do not exist yet. Local Windows verification: locked installs completed (using existing caches), and the status page was inspected in an actual browser. Frontend ESLint, TypeScript, two Vitest tests and production build passed; engine Ruff, mypy and two pytest tests passed. An earlier Typer test failed because a single command was flattened; a callback corrected the actual CLI path and the test then passed. Python 3.13.3, Node 22.15.0, pnpm 10.12.1 and uv 0.12.3 were used. Local cache access required elevated execution; the unprivileged shell could not resolve registry.npmjs.org. Docker CLI is installed; no container execution or isolation has been verified.
+M02 in progress on `feat/m02-repository-history`, based on `e12ffb5`. Initial local history CLI resolves HEAD, full SHA-1 IDs and explicit branch/tag refs; bounded rev-list returns parent IDs, commit timestamps, truncation and shallow flags. Continuation requires the previously pinned commit ID and a bounded offset. It uses argument arrays, timeout/output limits, disabled prompts and transport, isolated Git environment settings and no checkout. Git 2.36 or newer is required. Only non-bare repository roots are supported. Errors omit repository paths. No claim of a completed security audit.
 
-Hosted Foundation checks 52375910088 and Planning checks 52375909951 passed on `d5b7971`. Initial installed dependency metadata review found development dependency pathspec with an MPL-2.0 classifier; license text and redistribution obligations remain for the release audit. Outstanding: rerun exact-head hosted CI after documentation updates and complete license-file review before release. Investigation contracts, real Git analysis, execution, API and AI are not implemented. Draft PR #2: https://github.com/adityadivine/MergeMultiverse/pull/2. Inspect Git status and remote head before resuming. Next: verify exact-head CI and complete M01 acceptance before merging.
+Local Windows checks passed: Ruff, mypy and seven pytest tests, including a real two-commit Git repository, worktree isolation, bounded history, missing input, shallow clone and a hook fixture. Earlier lint failures were corrected before this run. Draft PR #3: https://github.com/adityadivine/MergeMultiverse/pull/3. Planning run 52376696221 passed on f026462; Foundation run 52376696318 failed Ruff E501 on the CLI status line. The line was fixed; Foundation run 52376986238 and Planning run 52376986241 passed on 992b5c3. A subsequent local change rejects Git versions older than 2.36, since older versions can treat the fsmonitor false setting as a hook path; Foundation run 52377233081 and Planning run 52377233029 passed on 7306e06. Subsequent commit timestamp metadata passed local engine checks; hosted verification pending. Remote acquisition, safe URL validation, commit metadata, rename/file summaries, pull request association, robust cancellation and comprehensive adversarial tests are not implemented. M02 must remain incomplete until its full requirements and acceptance are verified. Next: inspect and harden Git invocation and extend repository/history coverage.
+
+
+## M02 interrupted security work
+
+Foundation run 52377367884 and Planning run 52377367821 passed on PR head `ba2d78a`. Review then identified that the current PR implementation still reads repository-local Git configuration, contrary to the configuration-isolation requirement. An uncommitted attempt to copy bounded refs into an isolated temporary Git metadata directory is incomplete and unverified; do not treat it as secure or run it on untrusted repositories. It also needs a symlink/race and object-store boundary review and restoration of the older-Git regression.
+
+An automatic approval review rejected the requested host Ruff/mypy/pytest command because it would execute repository-provided tests on the host in conflict with AGENTS.md. No tests were run for the uncommitted changes. `docker info --format` returned permission denied in the sandbox but succeeded with elevated access (Docker 29.10.2). The only locally listed image was node:22-alpine; no Python test image or isolation policy has been verified. A read-only attempt to inspect the python:3.13-slim image manifest produced no output and was interrupted after about 20 seconds. No image was pulled. Do not bypass the rejection by running the same tests indirectly. Next: establish a verified isolation environment with an explicitly approved plan, finish the configuration isolation review, test the changes there, update this file and CI, and continue the outstanding M02 features.
+
+
+The maintainer approved downloading `python:3.13-slim`; Docker pulled linux/amd64 digest `sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f`. No container was run. A proposed no-source preflight is documented in `docs/security/M02_TEST_PREFLIGHT.md`; it requires explicit approval before execution and does not authorize tests. Git/test dependency availability and actual isolation controls remain unverified.
+
+
+Approved isolation preflight completed successfully: non-root UID, read-only root mount, no-new-privileges, empty effective capabilities and seccomp were observed; a stopped container inspection showed network none and configured 256 MiB memory, one CPU and 64-process limits with no bind mounts. This is a limited observation, not proof against kernel escape. Attempted Docker copy of an executable to inspect image contents was rejected by automatic approval review; no file was copied and the stopped container was removed. Proposed source-free in-container Git/dependency probe is in `docs/security/M02_TEST_PREFLIGHT.md` and requires explicit approval; it is not a test plan. No repository test was run.
+
+
+The approved source-free dependency probe confirmed the `python:3.13-slim` image contains neither Git nor pytest, typer, jsonschema, pydantic, mypy or ruff. No tests ran. Downloaded hash-verified, prebuilt Linux dependency wheels without executing them and made a read-only-mount candidate snapshot of relevant uncommitted source/tests under `.m02-test-materials`; manifest SHA-256 is `907a7664947d0b95bc6d76407e26169222b559e1a8121748b3d1f1b9f1bf926c`. This directory is untracked and includes an incomplete, unverified security fix. Any later test plan must verify the manifest and seek approval for its exact execution. The official full `python:3.13-bookworm` image is a candidate for Git; downloading any additional image requires explicit user approval and the image digest and effective isolation need verification.
+
+
+The maintainer approved `python:3.13-bookworm`; Docker pulled linux/amd64 digest `sha256:13fd93ea124518ab0c504b2eabd13e11d22706a958c82c0091b0399f22c2f82f`. An exact combined source-free preflight and offline engine test plan is now in `docs/security/M02_TEST_PREFLIGHT.md`. Its inputs are pinned by manifest SHA-256 `907a7664947d0b95bc6d76407e26169222b559e1a8121748b3d1f1b9f1bf926c` and runner SHA-256 `e176577d1284f1e5937723b9d03cacf6abf18c0bf96381bbc117e08f589c7874`. Neither stage has been run or approved. Snapshot changes are uncommitted and unverified; inspect Git state and check hashes before execution.
+
+
+The maintainer instructed us to add an exception for these isolated development checks and not ask repeatedly. AGENTS.md now preauthorizes source-free preflights and this project’s own lint, type checks and tests in bounded, verified isolated containers. Untrusted-repository experiments and image downloads retain their separate approval requirements. The documented full-image preflight and offline engine checks are authorized; execution is pending.
+
+
+The full-image source-free preflight passed with Git 2.39.5. The first isolated offline run installed dependencies and passed pip check, but stopped before lint because Ruff rejected `RUFF_NO_CACHE=1`. The runner was corrected to `true`; new SHA-256 `b82770dfdc09a8dd386e2249410a23ce21faab9f533ac25f518023a315392b17`. No lint, mypy or pytest result for the isolated security fix has yet been established.
+
+
+## Latest isolated verification
+
+The full-image source-free preflight passed with Git 2.39.5. After correcting the runner's Ruff boolean setting, the isolated, offline, hash-pinned snapshot passed Ruff, mypy and 12 pytest tests, including malformed source config, packed refs, shallow clones, old Git, symlinked metadata and source worktree preservation. The snapshot manifest was `3e77d06d037f95d54a4ae57d0d2cb651ac55a95b8613dac81e74373095f4893d`; runner SHA-256 `9749fea30efbdceb8c07368a2eb1148f9397231a30b2c067798434a7e4511510`. These tests do not establish safety under concurrent modification: the live object store may change after symlink checks. Do not use the preview with untrusted or concurrently modified repositories; address race-free object access and cross-platform behavior before any safety claim. M02 remains incomplete and PR #3 must remain draft. The maintainer explicitly requested autonomous progress without repeated routine approvals.
+
+
+## M02 descriptor-based snapshot checkpoint
+
+Replaced live Git object-store access with a private bounded copy using POSIX descriptor-relative no-follow opens; source Git configuration is not copied. Symbolic links, hard-linked metadata/objects, alternate object stores, filesystem crossings and detected changes during copy are rejected. Metadata/objects are capped at 256 MiB total, 8 MiB refs, 200,000 entries and 30 seconds. Unsupported platforms, including Windows, fail closed; only the Linux container path has been verified. Git 2.36+ and non-bare SHA-1 roots remain required. The snapshot is not globally atomic across all refs and objects; object integrity validation and broader hostile-repository review remain open. README explicitly warns against untrusted or concurrently modified inputs.
+
+Most recent isolated offline run passed Ruff, mypy and 16 pytest tests on Git 2.39.5 and Python 3.13, including malformed source config, shallow/packed history, hardlinks, a symlink swap, concurrent object mutation, old Git and unsupported APIs. Manifest `eb7ac2f8350783b42d9570966e5ca0f31b7a1dd15a11c8e88292409521ef6a17`, runner `e5f8a21b7c8c95853df9d092b831f56ce154b26ebef2fc40fd4638cd6778105f`. No host tests were run for these changes. M02 remains incomplete: remote acquisition, metadata, cancellation and further security requirements are outstanding. Next: publish this security checkpoint to the draft PR, verify exact-head CI, and continue M02.
+
+
+## M02 file-change summary
+
+Added `changes` for full SHA-1 non-merge commits using the isolated metadata snapshot and a bounded `git diff-tree` without external diff, text conversion or rename detection. File paths are UTF-8 only; invalid and oversized paths fail closed. Renames intentionally appear as add/delete. Shallow repositories and merge commits are rejected to avoid inventing parent semantics. The CLI reports truncation. Isolated offline Ruff, mypy and 19 pytest tests passed on manifest `937a8749d94fbcb5735c14486d8e455f7eb706778760e6a4eda7dde7f710dee8` and runner `38d035fa808f855b90591274fa6f8e9151ab54c4dcbeed04ef8e93df8a950661`. Foundation 52421348194 and Planning 52421348074 passed on earlier checkpoint 63223f2, not this file-summary batch. Remote acquisition, additional metadata, cancellation, Windows support and security review remain open; PR #3 remains draft.
+
+
+## M02 public GitHub metadata preview
+
+Added a public metadata CLI adapter using validated owner/name components and a fixed GitHub API HTTPS host. It has no credentials, proxies or redirects; the isolated Python subprocess has a 15-second deadline and 2 MiB response limit. Parser exports selected fields and rejects mismatched identities. Isolated offline Ruff, mypy and 27 pytest tests passed on manifest `7e3e9ecaeae9ef76d293a9246d99f24b444632c5353a7b4e1f4a03b7a786a3ee` and runner `4025b2f42701d752ef68e8f3edc48253ea03bf297465c90639eb169ec7366e18`. Most network cases are mocked; the actual fetch process was exercised only with networking disabled. Live GitHub response compatibility is unverified. Foundation 52422209849 and Planning 52422209675 passed on earlier PR head `7558769`. Remote clone/acquisition, authenticated/private repositories, pagination and cancellation for remote metadata, additional history data, Windows support and further security review remain incomplete.
+
+
+## M02 object integrity and adapter tests
+
+Every local history and change-summary request now runs bounded `git fsck --strict --full` against the private snapshot before traversal. An isolated synthetic corrupted-object regression passes; this verifies the exercised case, not all malicious Git formats. The first fixture run failed because Git loose objects are read-only; the disposable fixture was corrected before rerunning. The GitHub fixed-host fetch program was also tested with fixture-controlled opener responses to verify redirect suppression and response caps, in addition to a real network-disabled failure. Offline Linux Ruff, mypy and 30 pytest tests passed on manifest `ee41668afd9cc8a78328192c865c1be68eda7c453704aefc2e1640c8365e937d` and runner `d4f4252efd156b74351f2a8e7345bddfdbd83755ae0c97e88739195c41c53a9c`. Foundation 52422732723 and Planning 52422733491 passed on earlier head `c236e86`; current changes need hosted verification. M02 remains incomplete, including live API verification, remote acquisition, Windows support, cancellation and broader security review.
+
+
+## M02 bounded rename detection
+
+Added opt-in `changes --detect-renames`: Git similarity detection runs only when the unpaired diff has at most 100 additions and 100 deletions and the result explicitly distinguishes `performed`, `skipped_budget` and `not_performed`. Rename records include old path, new path and similarity; no external diff or text conversion runs. Merge and shallow cases remain rejected. Isolated offline Ruff, mypy and 32 pytest tests passed on manifest `aeaa383f77df7c74baa75980663bb5b215daa3093cfc3a1634eb541f2ef39791` and runner `218dca5d30792599201a418bca2e33da65e3eeb89b2bd14372ec6c86606269fe`, including actual Git rename and 101-by-101 budget-skip fixtures. Selected public GitHub response fields retrieved independently were accepted by the parser in a recorded fixture; the adapter's own live network path remains unverified. Foundation 52423211695 and Planning 52423211703 passed on earlier head `e5768ca`. M02 remains draft with remote acquisition, authenticated access, Windows support, cancellation and security review outstanding.
+
+
+## M02 pinned public history preview
+
+Added `github-history` for public GitHub commit pages pinned to a supplied full SHA-1. Page size is capped at 30, page number at 1000, and requests remain on the fixed API host. Header URLs are never followed; the next-link is only a signal. A full page without a next link remains potentially incomplete and `end_of_history` does not imply prior pages were collected. Fixture tests cover pin mismatch, malformed metadata, page cap, link handling and conservative pagination; the actual fetch process was tested only with network disabled. Isolated offline Ruff, mypy and 36 pytest tests passed on manifest `356dbad67f4fd27ffeb851a599134847e4c8a23e9cb09a2c46158b90a38d4168` and runner `347a8f979b35989a78d151ebb33dc8f93eb8685af3654c6875c4ffaaadc120c7`. Initial Ruff import-order and line-length findings were corrected before the passing run. Foundation 52423611108 and Planning 52423611111 passed on earlier PR head `5e08498`. The adapter's real online execution, default-branch resolution, remote cloning, authentication, Windows support, cancellation and broader security review remain outstanding.
+
+
+## M02 public default-branch resolution
+
+Added `github-default`, which reads public repository metadata and resolves the observed default branch to a SHA-1 commit through the fixed GitHub API host. Branch names are conservatively restricted and URL-encoded as one path segment; there is no fallback when unsupported or unavailable. The metadata lookup and resolution are not atomic, and the branch can move between them. Isolated offline Ruff, mypy and 39 pytest tests passed on manifest `0b1d3cdf8e7d2effc8417e7c1b4a6632c73db808ee76f73c88bebc829aee2e92` and runner `e3b898e2ff514a58051b454f096a073a9bdfaa789d209d8dbf21e2aeb41c98cf`. Tests use response fixtures; live network compatibility remains unverified. Foundation 52424355451 and Planning 52424355482 passed on earlier PR head `c4ca22a`. Remote clone/acquisition, authenticated access, Windows support, cancellation and broader security review remain incomplete.
+
+
+## M02 opt-in GitHub authentication
+
+Added `--authenticated` for GitHub metadata, default-branch and history commands. Anonymous remains default. The explicit local `MERGEMULTIVERSE_GITHUB_TOKEN` value is validated, passed to the fixed-host child through stdin, omitted from command arguments/environment and checked against selected returned fields. Proxies and redirects remain disabled. Fixture tests cover opt-in behavior, header destination, invalid tokens, token-bearing remote metadata and sanitized history; no live authentication was performed. Isolated offline Ruff, mypy and 45 pytest tests passed on manifest `f5f51526524c6606c5927c596ce5e3dccdf357fa5f08b1c3c4b04dcd51a3c37a` and runner `f922b5a31ead8797dfdf76777a351503d1783a142cf703f9fcb9ca4e9fcaa5e9`. Foundation 52424667211 and Planning 52424667199 passed on earlier PR head `097e6d5`. Remote cloning, live API verification, Windows support, cancellation and broader security review remain incomplete.
+
+
+M02 local ranges and merge detection passed Ruff, mypy and 45 tests in the documented offline Bookworm container. Manifest `f71a40b32b80a2b975218ff48c7cbb036518b9e2663c980433b514e153d4ff1c`, runner `cd3c5801b628fd3fbe88958c37bd2db7b45d5132b71d4d2713072188ca796a2a`. Continuation pins both endpoints and shallow inputs cannot yield a range. Remote Git acquisition, caching, cancellation, PR association and live integration verification remain outstanding.
+
+M02 adds first-page GitHub pull request associations with provenance and a coverage flag. Offline Ruff, mypy and 46 tests passed, including the association fixture and repository identity mismatch rejection. Snapshot `0aa779abce0b29b841262b2ec3c3b13c165a50ab9774310747a7aa61ef000977`, runner `15029e082bb3a9f2b45d5b9bbccdcb642abb9df82e1b4e70c7c6f098a5d3aec8`. Foundation 52428124404 and Planning 52428124370 passed on prior head 8aa52fa. Live lookup, remote Git acquisition, cache and cancellation still require work.
+
+M02 Git subprocess interruption now kills and reaps the direct child and closes its output before propagating the interruption. An isolated regression interrupts the wait on a real Git child. Ruff, mypy and 47 tests passed with manifest `64e2f6aa703aa81cffc2c2d64a603d7780ca96c588f72cb4555fe6d2a432af3a` and runner `906837d37642b96bac5d6aac493d14c2b9b5e313f5a82cb87ca3a431ee345770`. Remote acquisition and cache remain open.
+
+M02 adds an explicit process-local anonymous pinned history cache with bounded capacity, TTL, LRU eviction and clear operation. It retains original retrieval timestamps and does not cache credentials or moving refs. Regression coverage was added in b8c4d06; isolated checks and exact-head CI are not yet verified. This is a library API, not persistent caching or a CLI cache. Remote acquisition and live verification remain open. Keep PR #3 draft.
+
+M02 remote metadata now includes pinned Git commit/tree identities and bounded nonrecursive tree inventories, exposed through github-commit-tree and github-tree. Unsafe path components and duplicate entries are rejected; truncation is explicit. These are API observations, not locally verified Git objects or a clone. Hosted workflow observations for be86056: [{"name":"Planning checks","status":"completed","conclusion":"success","id":52441733015},{"name":"Foundation checks","status":"completed","conclusion":"success","id":52441733077}]. Remote object acquisition and isolated verification remain open.
+
+M02 verified snapshot checkpoint (e87629d): anonymous API blob acquisition checks canonical Git SHA-1 and size; complete tree listings are reconstructed in canonical order and hash checked. In-memory tree closure acquisition deduplicates objects, excludes gitlinks, and bounds requests (32), blob bytes (8 MiB), and elapsed time (60 seconds checked between requests and before return; individual requests have their own timeout). CLI github-snapshot emits counts only. Tests cover corruption, tree ordering, truncation, deduplication, request limits and CLI disclosure. This is not a full repository clone: commit object bytes and ancestry are not acquired, and live API and isolated security verification are outstanding. No completion claim.
+
+M02 verification checkpoint 59657c9: Foundation run 52443168286 and Planning run 52443168377 passed, including live anonymous GitHub snapshot acquisition and network-disabled regression execution. Network namespace verification is not full container isolation. Bounded remote ancestry currently collects API metadata, not verified raw commit bytes. Persistent caching and full remote acquisition remain outstanding. PR #3 remains draft.
+
+
+## M02 persistent objects and commit acquisition checkpoint
+
+Implemented an opt-in SQLite content-addressed cache for anonymous verified blobs,
+trees and reconstructable commits. Cache hits are hash checked; corrupt entries
+are removed. Entry and payload budgets, LRU eviction, main database page limits,
+regular-file and sidecar checks, and transactional reads are implemented.
+The cache requires a trusted local directory; path checks are not race-proof
+against a hostile directory owner. The page budget does not bound temporary
+journal bytes. Shared connection tests establish sequential consistency only.
+
+Supported signed and standard unsigned commits can be reconstructed from API
+metadata and accepted only when the canonical SHA-1 matches. Unsigned
+reconstruction has bounded message, parent, identity and cumulative byte
+budgets. Unsupported encodings, headers, timezone offsets and representations
+fail closed. This is not general raw Git transport or full remote cloning.
+Object identity is not signature validity or repository membership.
+
+The github-commit CLI accepts an optional explicit cache path and emits metadata
+only. Snapshot acquisition still uses its separate bounded in-memory path.
+Tests cover cache reuse, corruption recovery, reconstruction and CLI reporting.
+The live snapshot test skips only the explicit anonymous rate-limit diagnostic;
+a skip is not evidence of successful live verification.
+
+Earlier exact-head CI at 3034456 passed Foundation 52444480022 and Planning
+52444480018, including live and network-disabled tests. Subsequent green CI
+through the CLI test batch was reported by the maintainer. Security regression
+checkpoint ac984de requires exact-head verification. No full container isolation
+claim is made. General remote acquisition, snapshot cache integration, Windows
+support and final acceptance review remain outstanding. PR #3 stays draft.
+
+
+## M02 snapshot cache checkpoint
+
+Snapshot acquisition now optionally reuses verified canonical tree and blob
+objects from the persistent cache. The github-snapshot command accepts
+--cache. Cached trees are decoded without materializing paths; cache hits
+carry no fresh remote retrieval provenance. The 32-object traversal budget
+counts cached objects as well as fetched objects. The existing elapsed-time
+and blob-byte limits remain in effect. Regression tests cover reopening a
+cache without network requests, the cached traversal budget and metadata-only
+CLI output. The maintainer reports green CI at checkpoint 96a191b.
+
+This supersedes the earlier outstanding snapshot cache integration item.
+General remote Git transport is still not implemented. The cache does not
+prove repository membership, and a cached snapshot is not a complete clone.
+Final acceptance review and documentation reconciliation remain required.
+
+
+## M02 acceptance review
+
+PLAN.md defines the milestone gate as real Git, unchanged sources and explicit
+history limitations. Local inspection implements bounded private snapshots,
+real Git integrity checks and pinned history traversal. Remote metadata and
+verified object acquisition supplement this local workflow, but do not provide
+general Git transport. The architecture and security boundaries are recorded in
+docs/architecture/M02_OBJECT_ACQUISITION.md and
+docs/security/M02_ACQUISITION_BOUNDARIES.md.
+
+The maintainer reported green CI through c433cf1. Documentation commits
+4a8a2e8 and 619c06d follow that checkpoint. Before marking the PR ready,
+confirm exact-head checks and reconcile the full repository acquisition
+requirements with the limited remote implementation. Do not interpret the
+short milestone gate as permission to silently waive broader requirements.
+M02 remains draft pending that determination.
+
+
+## M02 scope reconciliation
+
+Reviewed PLAN.md, docs/architecture/ARCHITECTURE.md, DATA_FLOW.md,
+docs/contracts/CONTRACTS.md and docs/security/THREAT_MODEL.md.
+The explicit M02 gate requires real Git, unchanged sources and explicit
+history limitations. The architecture and contracts require pinned object
+identities and bounded history; remote provenance is optional. They do not
+make full remote cloning an explicit M02 gate. Accordingly, the limited
+remote acquisition implementation is acceptable for the documented M02
+gate, with general Git transport retained as a future capability rather
+than claimed implemented. Remote-only repositories without sufficient
+verified objects remain unavailable for local replay.
+
+README reconciliation was committed in 0a7ddbc. This decision does not waive
+later end-to-end release requirements, adversarial isolation gates or
+unsupported-platform limitations. M02 is eligible for final exact-head
+CI and PR review; no merge or completed verification is claimed here.

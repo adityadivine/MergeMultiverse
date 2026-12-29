@@ -1,4 +1,9 @@
 """Local engine command line."""
+import json
+import os
+from dataclasses import asdict
+from pathlib import Path
+
 import typer
 
 app = typer.Typer(no_args_is_help=True)
@@ -12,4 +17,203 @@ def main() -> None:
 @app.command()
 def status() -> None:
     """Show implemented capabilities."""
-    typer.echo("Foundation only: repository analysis and experiments are unavailable.")
+    typer.echo(
+        "Local history preview available; universe construction and experiments are unavailable."
+    )
+
+
+@app.command("history")
+def show_history(
+    repository: Path, revision: str = "HEAD", limit: int = 100, offset: int = 0,
+    exclude: str | None = None,
+) -> None:
+    """Inspect bounded committed local history as JSON."""
+    from mergemultiverse.history import HistoryError, inspect_history
+
+    try:
+        result = inspect_history(repository, revision, limit, offset, exclude)
+    except HistoryError as exc:
+        typer.echo(f"History unavailable: {exc}", err=True)
+        raise typer.Exit(1) from exc
+    except (OSError, UnicodeError, ValueError) as exc:
+        typer.echo(f"History unavailable: {type(exc).__name__}", err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(json.dumps(asdict(result)))
+
+
+@app.command("changes")
+def show_changes(
+    repository: Path, commit: str, limit: int = 1000, detect_renames: bool = False,
+) -> None:
+    """Summarize files changed by one non-merge commit as JSON."""
+    from mergemultiverse.history import HistoryError, inspect_changes
+
+    try:
+        result = inspect_changes(repository, commit, limit, detect_renames)
+    except HistoryError as exc:
+        typer.echo(f"Changes unavailable: {exc}", err=True)
+        raise typer.Exit(1) from exc
+    except (OSError, UnicodeError, ValueError) as exc:
+        typer.echo(f"Changes unavailable: {type(exc).__name__}", err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(json.dumps(asdict(result)))
+
+
+def _github_token(authenticated: bool) -> str | None:
+    if not authenticated:
+        return None
+    from mergemultiverse.github import GitHubError
+
+    token = os.environ.get("MERGEMULTIVERSE_GITHUB_TOKEN")
+    if not token:
+        raise GitHubError("GitHub token environment variable is unavailable.")
+    return token
+
+
+@app.command("github-repository")
+def github_repository(owner: str, name: str, authenticated: bool = False) -> None:
+    """Fetch limited GitHub metadata, optionally using a local token."""
+    from mergemultiverse.github import GitHubError, public_repository
+
+    try:
+        result = public_repository(owner, name, _github_token(authenticated))
+    except GitHubError as exc:
+        typer.echo(f"GitHub metadata unavailable: {exc}", err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(json.dumps(asdict(result)))
+
+
+@app.command("github-history")
+def github_history(
+    owner: str, name: str, sha: str, page: int = 1, limit: int = 30,
+    authenticated: bool = False,
+) -> None:
+    """Fetch one bounded GitHub history page pinned to a commit ID."""
+    from mergemultiverse.github import GitHubError, public_history
+
+    try:
+        result = public_history(owner, name, sha, page, limit, _github_token(authenticated))
+    except GitHubError as exc:
+        typer.echo(f"GitHub history unavailable: {exc}", err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(json.dumps(asdict(result)))
+
+
+@app.command("github-default")
+def github_default(owner: str, name: str, authenticated: bool = False) -> None:
+    """Resolve an observed GitHub default branch to a commit."""
+    from mergemultiverse.github import GitHubError, public_default_commit
+
+    try:
+        result = public_default_commit(owner, name, _github_token(authenticated))
+    except GitHubError as exc:
+        typer.echo(f"GitHub default branch unavailable: {exc}", err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(json.dumps(asdict(result)))
+
+
+@app.command("github-pulls")
+def github_pulls(owner: str, name: str, sha: str, authenticated: bool = False) -> None:
+    """Look up GitHub pull request associations for a commit."""
+    from mergemultiverse.github import GitHubError, commit_pull_requests
+
+    try:
+        result = commit_pull_requests(owner, name, sha, _github_token(authenticated))
+    except GitHubError as exc:
+        typer.echo(f"GitHub pull request associations unavailable: {exc}", err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(json.dumps(asdict(result)))
+
+
+@app.command("github-commit-tree")
+def github_commit_tree(owner: str, name: str, sha: str, authenticated: bool = False) -> None:
+    """Inspect pinned GitHub commit and tree identities."""
+    from mergemultiverse.github import GitHubError, public_commit_tree
+
+    try:
+        result = public_commit_tree(owner, name, sha, _github_token(authenticated))
+    except GitHubError as exc:
+        typer.echo(f"GitHub commit metadata unavailable: {exc}", err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(json.dumps(asdict(result)))
+
+
+@app.command("github-tree")
+def github_tree(owner: str, name: str, sha: str, authenticated: bool = False) -> None:
+    """Inspect a bounded nonrecursive remote Git tree."""
+    from mergemultiverse.github import GitHubError, public_tree
+
+    try:
+        result = public_tree(owner, name, sha, _github_token(authenticated))
+    except GitHubError as exc:
+        typer.echo(f"GitHub tree unavailable: {exc}", err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(json.dumps(asdict(result)))
+
+
+@app.command("github-snapshot")
+def github_snapshot(
+    owner: str, name: str, tree_sha: str, cache: Path | None = None,
+) -> None:
+    """Acquire a small verified remote tree closure and report metadata only."""
+    from mergemultiverse.github import GitHubError, acquire_verified_snapshot
+    from mergemultiverse.object_cache import CacheError, ObjectCache
+
+    try:
+        if cache is None:
+            snapshot = acquire_verified_snapshot(owner, name, tree_sha)
+        else:
+            with ObjectCache(cache) as store:
+                snapshot = acquire_verified_snapshot(owner, name, tree_sha, cache=store)
+    except (GitHubError, CacheError) as exc:
+        typer.echo(f"GitHub snapshot unavailable: {exc}", err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(json.dumps({
+        "root_tree": snapshot.root_tree,
+        "tree_count": len(snapshot.trees),
+        "blob_count": len(snapshot.blobs),
+        "total_blob_bytes": snapshot.total_blob_bytes,
+        "gitlinks_acquired": False,
+        "commit_ancestry_acquired": False,
+    }))
+
+
+@app.command("github-ancestry")
+def github_ancestry(owner: str, name: str, sha: str) -> None:
+    """Inspect bounded remote ancestry metadata and unresolved parent IDs."""
+    from mergemultiverse.github import GitHubError, acquire_remote_ancestry
+
+    try:
+        ancestry = acquire_remote_ancestry(owner, name, sha)
+    except GitHubError as exc:
+        typer.echo(f"GitHub ancestry unavailable: {exc}", err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(json.dumps({**asdict(ancestry), "raw_commit_objects_verified": False}))
+
+
+@app.command("github-commit")
+def github_commit(owner: str, name: str, sha: str, cache: Path | None = None) -> None:
+    """Verify a reconstructable commit; optionally use a trusted local cache."""
+    from mergemultiverse.acquisition import VerifiedAcquisition
+    from mergemultiverse.github import GitHubError, _validate_names
+    from mergemultiverse.object_cache import CacheError, ObjectCache
+
+    try:
+        _validate_names(owner, name)
+        if cache is None:
+            result = VerifiedAcquisition(owner, name).commit(sha)
+        else:
+            with ObjectCache(cache) as store:
+                result = VerifiedAcquisition(owner, name, store).commit(sha)
+    except (GitHubError, CacheError) as exc:
+        typer.echo(f"GitHub commit unavailable: {exc}", err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(json.dumps({
+        "oid": result.oid,
+        "kind": result.kind,
+        "object_bytes": len(result.data),
+        "from_cache": result.from_cache,
+        "object_identity_verified": True,
+        "signature_verified": False,
+        "repository_membership_verified": False,
+    }))
