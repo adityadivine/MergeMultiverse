@@ -641,9 +641,14 @@ def test_ancestry_cli_labels_unverified_objects(monkeypatch: pytest.MonkeyPatch)
 @pytest.mark.skipif(os.environ.get("MM_LIVE_GITHUB_TEST") != "1",
                     reason="explicit opt-in to anonymous live GitHub API")
 def test_live_public_snapshot_integrity() -> None:
-    head = github.public_default_commit("octocat", "Hello-World")
-    commit = github.public_commit_tree("octocat", "Hello-World", head.commit)
-    snapshot = github.acquire_verified_snapshot("octocat", "Hello-World", commit.tree)
+    try:
+        head = github.public_default_commit("octocat", "Hello-World")
+        commit = github.public_commit_tree("octocat", "Hello-World", head.commit)
+        snapshot = github.acquire_verified_snapshot("octocat", "Hello-World", commit.tree)
+    except github.GitHubError as exc:
+        if str(exc) == "GitHub rate limit reached; retry after the limit resets.":
+            pytest.skip("Anonymous GitHub API rate limited; live verification unavailable.")
+        raise
     assert snapshot.root_tree == commit.tree
     assert snapshot.trees and snapshot.blobs
 
