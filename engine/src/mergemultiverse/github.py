@@ -541,3 +541,55 @@ def public_verified_tree(owner: str, name: str, sha: str) -> RemoteTree:
     if hashlib.sha1(header + raw, usedforsecurity=False).hexdigest() != sha:
         raise GitHubError("Git tree object hash mismatch.")
     return tree
+
+
+@dataclass(frozen=True)
+class VerifiedSnapshot:
+    root_tree: str
+    trees: tuple[RemoteTree, ...]
+    blobs: tuple[tuple[str, bytes], ...]
+    total_blob_bytes: int
+
+
+def acquire_verified_snapshot(owner: str, name: str, tree_sha: str) -> VerifiedSnapshot:
+    """Acquire a small verified tree closure in memory, without checkout.
+
+    Gitlinks are recorded in trees but their external repositories are not fetched.
+    A failure returns no partial snapshot.
+    """
+    deadline = monotonic() + 60
+    pending = [tree_sha]
+    trees: dict[str, RemoteTree] = {}
+    blobs: dict[str, bytes] = {}
+    total = 0
+    requests = 0
+
+    def budget() -> None:
+        nonlocal requests
+        if requests >= 32 or monotonic() >= deadline:
+            raise GitHubError("Remote snapshot acquisition budget exceeded.")
+        requests += 1
+
+    while pending:
+        oid = pending.pop()
+        if oid in trees:
+            continue
+        budget()
+        tree = public_verified_tree(owner, name, oid)
+        trees[oid] = tree
+        for entry in tree.entries:
+            if entry.kind == "tree":
+                if entry.oid not in trees:
+                    pending.append(entry.oid)
+            elif entry.kind == "blob" and entry.oid not in blobs:
+                budget()
+                blob = public_verified_blob(owner, name, entry.oid)
+                total += len(blob)
+                if total > 8 * 1024 * 1024:
+                    raise GitHubError("Remote snapshot byte budget exceeded.")
+                blobs[entry.oid] = blob
+        if len(pending) > 10000:
+            raise GitHubError("Remote snapshot tree queue limit exceeded.")
+    if monotonic() >= deadline:
+        raise GitHubError("Remote snapshot acquisition budget exceeded.")
+    return VerifiedSnapshot(tree_sha, tuple(trees.values()), tuple(blobs.items()), total)
