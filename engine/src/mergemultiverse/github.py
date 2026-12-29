@@ -629,3 +629,15 @@ def acquire_remote_ancestry(owner: str, name: str, sha: str) -> RemoteAncestry:
                 queued.add(parent)
                 pending.append(parent)
     return RemoteAncestry(sha, tuple(commits.values()), tuple(pending), not pending)
+
+
+def verify_raw_commit(sha: str, raw: bytes) -> bytes:
+    """Validate canonical commit identity without interpreting or executing content."""
+    if not re.fullmatch(r"[a-f0-9]{40}", sha):
+        raise GitHubError("Select a full lowercase SHA-1 commit ID.")
+    if len(raw) > 1024 * 1024:
+        raise GitHubError("Git commit object exceeded the size limit.")
+    header = f"commit {len(raw)}\0".encode("ascii")
+    if hashlib.sha1(header + raw, usedforsecurity=False).hexdigest() != sha:
+        raise GitHubError("Git commit object hash mismatch.")
+    return raw
