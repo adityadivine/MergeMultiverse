@@ -593,3 +593,31 @@ def acquire_verified_snapshot(owner: str, name: str, tree_sha: str) -> VerifiedS
     if monotonic() >= deadline:
         raise GitHubError("Remote snapshot acquisition budget exceeded.")
     return VerifiedSnapshot(tree_sha, tuple(trees.values()), tuple(blobs.items()), total)
+
+
+@dataclass(frozen=True)
+class RemoteAncestry:
+    head: str
+    commits: tuple[PublicCommitTree, ...]
+    unresolved: tuple[str, ...]
+    complete: bool
+
+
+def acquire_remote_ancestry(owner: str, name: str, sha: str) -> RemoteAncestry:
+    """Traverse bounded API commit metadata; not verified raw commit objects."""
+    _validate_names(owner, name)
+    if not re.fullmatch(r"[a-f0-9]{40}", sha):
+        raise GitHubError("Select a full lowercase SHA-1 commit ID.")
+    deadline = monotonic() + 60
+    pending = [sha]
+    queued = {sha}
+    commits: dict[str, PublicCommitTree] = {}
+    while pending and len(commits) < 32 and monotonic() < deadline:
+        oid = pending.pop(0)
+        commit = public_commit_tree(owner, name, oid)
+        commits[oid] = commit
+        for parent in commit.parents:
+            if parent not in queued:
+                queued.add(parent)
+                pending.append(parent)
+    return RemoteAncestry(sha, tuple(commits.values()), tuple(pending), not pending)
