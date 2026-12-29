@@ -37,3 +37,19 @@ def show_history(
         typer.echo(f"History unavailable: {type(exc).__name__}", err=True)
         raise typer.Exit(1) from exc
     typer.echo(json.dumps(asdict(result)))
+
+
+@app.command("changes")
+def show_changes(repository: Path, commit: str, limit: int = 1000) -> None:
+    """Summarize files changed by one non-merge commit as JSON."""
+    from mergemultiverse.history import HistoryError, inspect_changes
+
+    try:
+        result = inspect_changes(repository, commit, limit)
+    except HistoryError as exc:
+        typer.echo(f"Changes unavailable: {exc}", err=True)
+        raise typer.Exit(1) from exc
+    except (OSError, UnicodeError, ValueError) as exc:
+        typer.echo(f"Changes unavailable: {type(exc).__name__}", err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(json.dumps(asdict(result)))

@@ -31,7 +31,7 @@ A successful inspection will guide an exact dependency provisioning and test pla
 
 ## Image availability and offline preparation
 
-The approved probe returned `git: False` and false for pytest, typer, jsonschema, pydantic, mypy and ruff. No repository code was mounted or run. Hash-verified prebuilt Linux wheels were downloaded without executing them using the existing lockfile, and a copy of the relevant source and test files was made for a future read-only mount. The manifest is `.m02-test-materials/manifest.json`, SHA-256 `eb7ac2f8350783b42d9570966e5ca0f31b7a1dd15a11c8e88292409521ef6a17`. This snapshot includes uncommitted, unverified changes and must be checked again before any execution.
+The approved probe returned `git: False` and false for pytest, typer, jsonschema, pydantic, mypy and ruff. No repository code was mounted or run. Hash-verified prebuilt Linux wheels were downloaded without executing them using the existing lockfile, and a copy of the relevant source and test files was made for a future read-only mount. The manifest is `.m02-test-materials/manifest.json`, SHA-256 `937a8749d94fbcb5735c14486d8e455f7eb706778760e6a4eda7dde7f710dee8`. This snapshot includes uncommitted, unverified changes and must be checked again before any execution.
 
 A Git-capable image is required to execute the real Git fixtures. The official non-slim `python:3.13-bookworm` image is a candidate: the [official Python image documentation](https://github.com/docker-library/docs/blob/master/python/README.md) describes the default variant as based on buildpack-deps, whose [SCM image](https://github.com/docker-library/buildpack-deps/blob/master/debian/bookworm/scm/Dockerfile) installs Git. This is not a verification of a particular image digest. Downloading it requires separate user approval, and no image has been downloaded. After a pull, verify its immutable digest and propose a new exact, source-free probe. No execution of project code or tests is authorized by approving the image download.
 
@@ -50,7 +50,7 @@ docker run --rm --pull=never --network none --read-only --user 65532:65532 --cap
 
 ### Stage B: offline engine checks
 
-Only after Stage A succeeds, verify that `.m02-test-materials/manifest.json` has SHA-256 `eb7ac2f8350783b42d9570966e5ca0f31b7a1dd15a11c8e88292409521ef6a17` and `.m02-test-materials/runner.py` has SHA-256 `e5f8a21b7c8c95853df9d092b831f56ce154b26ebef2fc40fd4638cd6778105f`. The manifest pins the nine copied source/fixture files, 27 wheels and requirements file; it includes uncommitted M02 changes. Stop if any hash differs.
+Only after Stage A succeeds, verify that `.m02-test-materials/manifest.json` has SHA-256 `937a8749d94fbcb5735c14486d8e455f7eb706778760e6a4eda7dde7f710dee8` and `.m02-test-materials/runner.py` has SHA-256 `38d035fa808f855b90591274fa6f8e9151ab54c4dcbeed04ef8e93df8a950661`. The manifest pins the nine copied source/fixture files, 27 wheels and requirements file; it includes uncommitted M02 changes. Stop if any hash differs.
 
 The following command mounts only that snapshot and wheelhouse read-only. It has no network, credentials, Docker socket or other host mounts; root is read-only; all capabilities are dropped; and memory, CPU, processes, time and temporary storage are bounded. `/deps` is an executable tmpfs because Python native wheels and Ruff need executable mappings; `/tmp` is noexec. The runner checks the manifest, input mount, cgroup limits and baseline controls again, then installs hash-verified wheels offline and runs `git --version`, `pip check`, Ruff, mypy and pytest in that order. It writes logs only to the bounded `/tmp` and prints at most the last 32 KiB per step. A 480-second internal alarm and an external 510-second timeout bound the run. Any failed check stops the sequence.
 
@@ -62,4 +62,4 @@ The reviewed runner source is the local-only `.m02-test-materials/runner.py`; th
 
 The initial full-image preflight passed with Git 2.39.5. The first offline run installed dependencies and passed pip check, but Ruff rejected `RUFF_NO_CACHE=1`. The runner now uses `true`; the updated hash above identifies the pending rerun.
 
-Latest offline run: the pinned full-image preflight and runner passed Ruff, mypy and 16 pytest tests on Linux with the current manifest and runner hashes above. The source snapshot is not a production security certification.
+Latest offline run: the pinned full-image preflight and runner passed Ruff, mypy and 19 pytest tests on Linux with the current manifest and runner hashes above. The source snapshot is not a production security certification.

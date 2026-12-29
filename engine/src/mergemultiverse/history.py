@@ -246,3 +246,63 @@ def inspect_history(
         truncated = len(commits) > limit
         next_offset = offset + limit if truncated and offset + limit <= 100_000 else None
         return History(head, tuple(commits[:limit]), truncated, shallow, offset, next_offset)
+
+
+@dataclass(frozen=True)
+class FileChange:
+    status: str
+    path: str
+
+
+@dataclass(frozen=True)
+class ChangeSummary:
+    commit: str
+    parent: str | None
+    files: tuple[FileChange, ...]
+    truncated: bool
+    rename_detection: str = "not_performed"
+
+
+def inspect_changes(repository: Path, commit: str, limit: int = 1000) -> ChangeSummary:
+    """Summarize a single-parent commit without running diff helpers or text conversion."""
+    if not re.fullmatch(r"[a-fA-F0-9]{40}", commit):
+        raise HistoryError("Select a full SHA-1 commit ID.")
+    if not 1 <= limit <= 1000:
+        raise HistoryError("File limit must be between 1 and 1000.")
+    root = repository.resolve()
+    if not root.is_dir():
+        raise HistoryError("Repository directory is unavailable.")
+    with _isolated_metadata(root) as (shadow, objects):
+        version = _git(shadow, "--version").decode("ascii", errors="replace")
+        match = re.match(r"git version (\d+)\.(\d+)", version)
+        if match is None or tuple(map(int, match.groups())) < (2, 36):
+            raise HistoryError("Git 2.36 or newer is required for safe fsmonitor handling.")
+        if _git(shadow, "rev-parse", "--is-shallow-repository") == b"true\n":
+            raise HistoryError("Change summaries are unavailable for shallow repositories.")
+        row = _git(shadow, "rev-list", "--parents", "--max-count=1", commit,
+                   object_dir=objects).decode("ascii").split()
+        if not row or any(not re.fullmatch(r"[a-f0-9]{40}", oid) for oid in row):
+            raise HistoryError("Invalid or unavailable Git commit.")
+        if len(row) > 2:
+            raise HistoryError("Merge commits require explicit parent semantics; unsupported here.")
+        raw = _git(shadow, "diff-tree", "--root", "--no-commit-id", "--no-renames",
+                   "--no-ext-diff", "--no-textconv", "--name-status", "-z", "-r", row[0],
+                   object_dir=objects)
+        parts = raw.split(b"\0")
+        if not parts or parts[-1] != b"" or len(parts) % 2 != 1:
+            raise HistoryError("Invalid Git change summary.")
+        files: list[FileChange] = []
+        for index in range(0, len(parts) - 1, 2):
+            status = parts[index].decode("ascii")
+            try:
+                path = parts[index + 1].decode("utf-8")
+            except UnicodeDecodeError as exc:
+                raise HistoryError("Non-UTF-8 paths are not supported.") from exc
+            unsafe_path = path.startswith("/") or any(
+                part in {".", ".."} for part in path.split("/")
+            )
+            if status not in {"A", "D", "M", "T"} or not path or len(path) > 4096 or unsafe_path:
+                raise HistoryError("Invalid Git change summary.")
+            files.append(FileChange(status, path))
+        return ChangeSummary(row[0], row[1] if len(row) == 2 else None,
+                             tuple(files[:limit]), len(files) > limit)

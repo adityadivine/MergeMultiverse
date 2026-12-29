@@ -6,7 +6,7 @@ import pytest
 from typer.testing import CliRunner
 
 from mergemultiverse.cli import app
-from mergemultiverse.history import HistoryError, inspect_history
+from mergemultiverse.history import HistoryError, inspect_changes, inspect_history
 
 
 def git(root: Path, *args: str) -> str:
@@ -83,6 +83,8 @@ def test_shallow_history_reports_missing_ancestry(tmp_path: Path) -> None:
     assert result.shallow
     assert not result.truncated
     assert len(result.commits) == 1
+    with pytest.raises(HistoryError, match="shallow"):
+        inspect_changes(clone, result.head)
 
 
 def test_repository_hook_is_not_run(tmp_path: Path) -> None:
@@ -260,3 +262,64 @@ def test_object_modified_during_copy_is_rejected(
     with pytest.raises(HistoryError, match="changed during snapshot"):
         inspect_history(tmp_path)
     assert changed
+
+
+def test_change_summary_is_bounded_and_avoids_worktree(tmp_path: Path) -> None:
+    git(tmp_path, "init")
+    git(tmp_path, "config", "user.name", "Fixture")
+    git(tmp_path, "config", "user.email", "fixture@example.invalid")
+    (tmp_path / "a.txt").write_text("one", encoding="utf-8")
+    (tmp_path / "b.txt").write_text("two", encoding="utf-8")
+    git(tmp_path, "add", "a.txt", "b.txt")
+    git(tmp_path, "commit", "-m", "add files")
+    commit = git(tmp_path, "rev-parse", "HEAD")
+    (tmp_path / "a.txt").write_text("uncommitted", encoding="utf-8")
+    summary = inspect_changes(tmp_path, commit, limit=1)
+    assert summary.parent is None and summary.truncated
+    assert len(summary.files) == 1 and summary.files[0].status == "A"
+    assert summary.rename_detection == "not_performed"
+    assert (tmp_path / "a.txt").read_text(encoding="utf-8") == "uncommitted"
+    result = CliRunner().invoke(app, ["changes", str(tmp_path), commit, "--limit", "1"])
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.output)["truncated"] is True
+    assert str(tmp_path) not in result.output
+
+
+def test_change_summary_rejects_ambiguous_merges(tmp_path: Path) -> None:
+    git(tmp_path, "init")
+    git(tmp_path, "config", "user.name", "Fixture")
+    git(tmp_path, "config", "user.email", "fixture@example.invalid")
+    (tmp_path / "base").write_text("base", encoding="utf-8")
+    git(tmp_path, "add", "base")
+    git(tmp_path, "commit", "-m", "base")
+    branch = git(tmp_path, "branch", "--show-current")
+    git(tmp_path, "checkout", "-b", "side")
+    (tmp_path / "side").write_text("side", encoding="utf-8")
+    git(tmp_path, "add", "side")
+    git(tmp_path, "commit", "-m", "side")
+    git(tmp_path, "checkout", branch)
+    (tmp_path / "main").write_text("main", encoding="utf-8")
+    git(tmp_path, "add", "main")
+    git(tmp_path, "commit", "-m", "main")
+    git(tmp_path, "merge", "--no-ff", "--no-edit", "side")
+    with pytest.raises(HistoryError, match="explicit parent"):
+        inspect_changes(tmp_path, git(tmp_path, "rev-parse", "HEAD"))
+
+
+def test_change_summary_reports_rename_as_addition_and_deletion(tmp_path: Path) -> None:
+    git(tmp_path, "init")
+    git(tmp_path, "config", "user.name", "Fixture")
+    git(tmp_path, "config", "user.email", "fixture@example.invalid")
+    (tmp_path / "old name").write_text("data", encoding="utf-8")
+    git(tmp_path, "add", "old name")
+    git(tmp_path, "commit", "-m", "add")
+    parent = git(tmp_path, "rev-parse", "HEAD")
+    git(tmp_path, "mv", "old name", "new name")
+    git(tmp_path, "commit", "-m", "rename")
+    summary = inspect_changes(tmp_path, git(tmp_path, "rev-parse", "HEAD"))
+    assert summary.parent == parent
+    assert {(item.status, item.path) for item in summary.files} == {
+        ("D", "old name"), ("A", "new name"),
+    }
+    assert summary.rename_detection == "not_performed"
+    assert not summary.truncated
