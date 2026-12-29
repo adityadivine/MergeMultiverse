@@ -559,7 +559,11 @@ def acquire_verified_snapshot(owner: str, name: str, tree_sha: str) -> VerifiedS
     A failure returns no partial snapshot.
     """
     deadline = monotonic() + 60
+    _validate_names(owner, name)
+    if not re.fullmatch(r"[a-f0-9]{40}", tree_sha):
+        raise GitHubError("Select a full lowercase SHA-1 tree ID.")
     pending = [tree_sha]
+    queued = {tree_sha}
     trees: dict[str, RemoteTree] = {}
     blobs: dict[str, bytes] = {}
     total = 0
@@ -580,7 +584,10 @@ def acquire_verified_snapshot(owner: str, name: str, tree_sha: str) -> VerifiedS
         trees[oid] = tree
         for entry in tree.entries:
             if entry.kind == "tree":
-                if entry.oid not in trees:
+                if entry.oid not in queued:
+                    if len(queued) >= 10000:
+                        raise GitHubError("Remote snapshot tree queue limit exceeded.")
+                    queued.add(entry.oid)
                     pending.append(entry.oid)
             elif entry.kind == "blob" and entry.oid not in blobs:
                 budget()
