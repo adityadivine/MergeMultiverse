@@ -41,7 +41,9 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 try:
     request_data = json.load(sys.stdin)
     url = "https://api.github.com/repos/" + request_data["owner"] + "/" + request_data["name"]
-    if request_data.get("operation") == "commit":
+    if request_data.get("operation") == "tree":
+        url += "/git/trees/" + request_data["sha"]
+    elif request_data.get("operation") == "commit":
         url += "/git/commits/" + request_data["sha"]
     elif request_data.get("operation") == "history":
         url += "/commits?" + urllib.parse.urlencode({"sha": request_data["sha"],
@@ -421,3 +423,64 @@ def public_commit_tree(
     retrieved = datetime.now(UTC).isoformat()
     _assert_no_token(token, sha, tree_id, *ids, url, retrieved)
     return PublicCommitTree(sha, tree_id, tuple(ids), url, retrieved)
+
+
+@dataclass(frozen=True)
+class RemoteTreeEntry:
+    path: str
+    mode: str
+    kind: str
+    oid: str
+
+
+@dataclass(frozen=True)
+class RemoteTree:
+    oid: str
+    entries: tuple[RemoteTreeEntry, ...]
+    truncated: bool
+    source_url: str
+    retrieved_at: str
+
+
+def public_tree(
+    owner: str, name: str, sha: str, token: str | None = None,
+) -> RemoteTree:
+    """Read one bounded, nonrecursive tree listing; never materialize paths."""
+    _validate_names(owner, name)
+    if not re.fullmatch(r"[a-f0-9]{40}", sha):
+        raise GitHubError("Select a full lowercase SHA-1 tree ID.")
+    response = _fetch({"operation": "tree", "owner": owner, "name": name, "sha": sha}, token)
+    data, _ = _decode_envelope(response)
+    try:
+        payload = json.loads(data)
+        if not isinstance(payload, dict) or payload.get("sha") != sha:
+            raise ValueError("Tree identity mismatch")
+        entries = payload.get("tree")
+        truncated = payload.get("truncated")
+        if not isinstance(entries, list) or len(entries) > 10000 or type(truncated) is not bool:
+            raise ValueError("Invalid tree listing")
+        modes = {"040000": "tree", "100644": "blob", "100755": "blob",
+                 "120000": "blob", "160000": "commit"}
+        result: list[RemoteTreeEntry] = []
+        seen: set[str] = set()
+        for entry in entries:
+            if not isinstance(entry, dict):
+                raise ValueError("Invalid entry")
+            path, mode, kind, oid = (entry.get(k) for k in ("path", "mode", "type", "sha"))
+            if (not isinstance(path, str) or not 1 <= len(path) <= 4096
+                    or path in {".", ".."} or "/" in path or "\\" in path
+                    or any(ord(c) < 32 for c in path) or path in seen
+                    or not isinstance(mode, str) or modes.get(mode) != kind
+                    or mode not in modes or not isinstance(kind, str)
+                    or not isinstance(oid, str) or not re.fullmatch(r"[a-f0-9]{40}", oid)):
+                raise ValueError("Invalid tree entry")
+            seen.add(path)
+            result.append(RemoteTreeEntry(path, mode, kind, oid))
+    except (ValueError, TypeError, RecursionError) as exc:
+        raise GitHubError("GitHub returned invalid tree metadata.") from exc
+    url = f"https://api.github.com/repos/{owner}/{name}/git/trees/{sha}"
+    retrieved = datetime.now(UTC).isoformat()
+    _assert_no_token(token, sha, url, retrieved)
+    for item in result:
+        _assert_no_token(token, item.path, item.mode, item.kind, item.oid)
+    return RemoteTree(sha, tuple(result), truncated, url, retrieved)
