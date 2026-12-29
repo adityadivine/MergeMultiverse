@@ -201,12 +201,12 @@ reference tree comparison. Existing tests exercise independent orderings,
 source worktree preservation, deterministic replay, conflicts and both
 merge parent selections. These are source observations, not fresh test results.
 
-Outstanding: root replay; typed operation and failure models; durable
-object storage; structured conflict evidence; strict mainline input types
-and repeated-merge semantics; aggregate replay storage and deadline limits;
-cancellation; richer structural comparisons; portable contract vectors.
-The current 120-second deadline is checked between operations, not a hard
-whole-construction deadline. A failed Git apply without unmerged index
+This audit predates root replay, structured conflicts, stricter mainlines,
+deadline propagation and optional pack export. Remaining work includes typed
+operation and failure contracts, repeated-merge semantics, aggregate replay
+storage limits, cancellation, structural comparisons and portable vectors.
+The deadline is propagated to Git and snapshot operations but does not prove
+a hard deadline for every filesystem operation. A failed Git apply without unmerged index
 entries is not necessarily an infrastructure failure. Reference equality
 establishes tree identity only. Existing source-preservation coverage does
 not establish full adversarial isolation.
@@ -232,3 +232,8 @@ Review found pack export used `--all`, including unrelated refs. Changed the pac
 input to the constructed commit only and added a real Git pack import regression
 checking an unrelated branch is absent. Reachable base ancestry remains included
 and can contain private data. Hosted verification of this change is pending.
+
+On f16b877, Planning 52464019150 passed. Foundation 52464019022 engine
+passed Ruff, mypy, pytest (111 passed, 2 skipped), live snapshot verification
+(1 passed), and network-disabled regressions (112 passed, 1 skipped). The web
+check completed successfully; the enclosing job was finishing at inspection.
