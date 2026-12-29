@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import time
 from dataclasses import dataclass, field
@@ -116,7 +117,9 @@ def _oid(raw: bytes) -> str:
     return result
 
 
-def construct_universe(repository: Path, plan: UniversePlan) -> UniverseResult:
+def construct_universe(
+    repository: Path, plan: UniversePlan, *, pack_path: Path | None = None,
+) -> UniverseResult:
     """Apply root, single-parent or selected merge-parent diffs to a private index.
 
     This preview is not a Git cherry-pick or a merge reconstruction. It does not
@@ -126,6 +129,9 @@ def construct_universe(repository: Path, plan: UniversePlan) -> UniverseResult:
     root = repository.resolve()
     if not root.is_dir():
         raise HistoryError("Repository directory is unavailable.")
+    if pack_path is not None:
+        if pack_path.resolve().is_relative_to(root) or pack_path.is_symlink():
+            raise HistoryError("Pack destination must be outside the source repository.")
     deadline = time.monotonic() + 120
 
     def run(root: Path, *args: str, object_dir: Path | None = None,
@@ -219,6 +225,31 @@ def construct_universe(repository: Path, plan: UniversePlan) -> UniverseResult:
         limitation = "Synthetic objects are temporary; runtime behavior is not tested."
         if quality == "RECONSTRUCTED_WITH_LIMITATIONS":
             limitation = "Selected reference tree differs. " + limitation
+        if pack_path is not None:
+            # Pin the synthetic history only in the disposable repository.
+            run(shadow, "update-ref", "refs/heads/mm-universe", current, object_dir=objects)
+            pack = run(shadow, "pack-objects", "--all", "--stdout", object_dir=objects)
+            if not pack.startswith(b"PACK") or len(pack) < 32:
+                raise HistoryError("Invalid universe pack.")
+            if hashlib.sha1(pack[:-20], usedforsecurity=False).digest() != pack[-20:]:
+                raise HistoryError("Universe pack checksum mismatch.")
+            created = False
+            try:
+                with pack_path.open("xb") as output:
+                    created = True
+                    output.write(pack)
+                    output.flush()
+                    os.fsync(output.fileno())
+                if time.monotonic() >= deadline:
+                    raise HistoryError("Construction time budget exceeded.")
+            except (OSError, HistoryError) as exc:
+                if created:
+                    pack_path.unlink(missing_ok=True)
+                raise HistoryError("Unable to persist universe pack.") from exc
+            limitation = "Git objects exported to a bounded pack; runtime behavior is not tested."
+            if quality == "RECONSTRUCTED_WITH_LIMITATIONS":
+                limitation = "Selected reference tree differs. " + limitation
         return UniverseResult(
             plan.identity, plan, "constructed", tree, current, None, limitation, version, quality,
+            objects_persisted=pack_path is not None,
         )
