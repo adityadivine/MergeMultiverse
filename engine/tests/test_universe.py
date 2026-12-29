@@ -51,6 +51,7 @@ def test_independent_replays_have_same_tree_and_distinct_history(tmp_path: Path)
     result_ab = construct_universe(tmp_path, ab)
     result_ba = construct_universe(tmp_path, ba)
     assert result_ab.status == result_ba.status == "constructed"
+    assert result_ab.failure_kind is None
     assert result_ab.tree == result_ba.tree == expected_tree
     assert result_ab.commit != result_ba.commit and ab.identity != ba.identity
     assert result_ab.reference_quality == result_ba.reference_quality == "EXACT_TREE_MATCH"
@@ -84,6 +85,7 @@ def test_conflict_is_not_reported_as_constructed(tmp_path: Path) -> None:
     b = git(tmp_path, "rev-parse", "HEAD")
     result = construct_universe(tmp_path, UniversePlan(REPOSITORY_ID, base, (a, b)))
     assert result.status == "conflict"
+    assert result.failure_kind == "index_conflict"
     assert result.failed_operation == 1
     assert result.tree is None and result.commit is None
     assert result.reference_quality == "UNAVAILABLE_REFERENCE"
@@ -120,6 +122,7 @@ def test_merge_changes_are_rejected_without_guessing_a_mainline(tmp_path: Path) 
     merge = git(tmp_path, "rev-parse", "HEAD")
     result = construct_universe(tmp_path, UniversePlan(REPOSITORY_ID, base, (merge,), merge))
     assert result.status == "unsupported"
+    assert result.failure_kind == "unsupported_operation"
     assert result.reference_quality == "PARTIAL_REFERENCE"
     assert result.tree is None and result.commit is None
 
