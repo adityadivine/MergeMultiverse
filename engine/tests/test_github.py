@@ -624,3 +624,15 @@ def test_remote_ancestry_tracks_merge_and_frontier(monkeypatch: pytest.MonkeyPat
     result = github.acquire_remote_ancestry("owner", "repo", "0" * 40)
     assert not result.complete and len(result.commits) == 32
     assert result.unresolved == (f"{32:040x}",)
+
+
+def test_ancestry_cli_labels_unverified_objects(monkeypatch: pytest.MonkeyPatch) -> None:
+    sha = "a" * 40
+    result = github.RemoteAncestry(sha, (), (sha,), False)
+    monkeypatch.setattr(github, "acquire_remote_ancestry", lambda *args: result)
+    output = CliRunner().invoke(app, ["github-ancestry", "owner", "repo", sha])
+    assert output.exit_code == 0, output.output
+    data = json.loads(output.output)
+    assert data["complete"] is False
+    assert data["unresolved"] == [sha]
+    assert data["raw_commit_objects_verified"] is False
