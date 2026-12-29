@@ -475,3 +475,22 @@ def test_remote_commit_tree_validates_identity(monkeypatch: pytest.MonkeyPatch) 
     payload["sha"] = parent
     with pytest.raises(github.GitHubError, match="invalid Git commit"):
         github.public_commit_tree("owner", "repo", sha)
+
+
+def test_remote_tree_inventory_rejects_unsafe_paths(monkeypatch: pytest.MonkeyPatch) -> None:
+    sha = "a" * 40
+    entry = {"path": "README.md", "mode": "100644", "type": "blob", "sha": "b" * 40}
+    payload = {"sha": sha, "tree": [entry], "truncated": True}
+    monkeypatch.setattr(github, "_fetch", lambda request, token: envelope(payload))
+    output = CliRunner().invoke(app, ["github-tree", "owner", "repo", sha])
+    assert output.exit_code == 0, output.output
+    data = json.loads(output.output)
+    assert data["truncated"] is True and data["entries"][0]["path"] == "README.md"
+    for path in ("../escape", "..", "a/b", "a\\b"):
+        entry["path"] = path
+        with pytest.raises(github.GitHubError, match="invalid tree"):
+            github.public_tree("owner", "repo", sha)
+    entry["path"] = "README.md"
+    payload["tree"].append(entry)
+    with pytest.raises(github.GitHubError, match="invalid tree"):
+        github.public_tree("owner", "repo", sha)
