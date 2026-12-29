@@ -23,6 +23,7 @@ class Commit:
     oid: str
     parents: tuple[str, ...]
     committed_at_unix: int
+    is_merge: bool | None
 
 
 @dataclass(frozen=True)
@@ -33,6 +34,7 @@ class History:
     shallow: bool
     offset: int
     next_offset: int | None
+    excluded: str | None = None
 
 
 def _git(
@@ -84,13 +86,14 @@ def _git(
     try:
         code = process.wait(timeout=10)
     except subprocess.TimeoutExpired as exc:
-        process.kill()
+        raise HistoryError("Git inspection timed out.") from exc
+    finally:
+        if process.poll() is None:
+            process.kill()
         process.wait()
         reader.join()
-        raise HistoryError("Git inspection timed out.") from exc
-    reader.join()
-    if process.stdout is not None:
-        process.stdout.close()
+        if process.stdout is not None:
+            process.stdout.close()
     if exceeded or code != 0:
         raise HistoryError("Git inspection failed or exceeded its output limit.")
     return b"".join(chunks)
@@ -223,6 +226,7 @@ def _isolated_metadata(root: Path) -> Iterator[tuple[Path, Path]]:
 
 def inspect_history(
     repository: Path, revision: str = "HEAD", limit: int = 100, offset: int = 0,
+    exclude: str | None = None,
 ) -> History:
     """Resolve and traverse a bounded committed history of a repository root."""
     if not 1 <= limit <= 1000:
@@ -233,8 +237,12 @@ def inspect_history(
         raise HistoryError("Continue history using the previously pinned commit ID.")
     revision_pattern = (r"(?:HEAD|[a-fA-F0-9]{40}|"
                         r"refs/(?:heads|tags)/[A-Za-z0-9][A-Za-z0-9._/-]{0,240})")
-    if not re.fullmatch(revision_pattern, revision):
-        raise HistoryError("Revision must be HEAD, a full SHA-1 ID or a branch/tag ref.")
+    if not re.fullmatch(revision_pattern, revision) or (
+        exclude is not None and not re.fullmatch(revision_pattern, exclude)
+    ):
+        raise HistoryError("Revisions must be HEAD, full SHA-1 IDs or branch/tag refs.")
+    if offset and exclude is not None and not re.fullmatch(r"[a-fA-F0-9]{40}", exclude):
+        raise HistoryError("Continue history using the previously pinned exclusion ID.")
     root = repository.resolve()
     if not root.is_dir():
         raise HistoryError("Repository directory is unavailable.")
@@ -245,26 +253,35 @@ def inspect_history(
             raise HistoryError("Git 2.36 or newer is required for safe fsmonitor handling.")
         _git(shadow, "fsck", "--strict", "--full", "--no-reflogs", "--no-dangling",
              "--no-progress", object_dir=objects)
-        raw_head = _git(
-            shadow, "rev-parse", "--verify", "--end-of-options",
-            f"{revision}^{{commit}}", object_dir=objects,
-        )
-        head = raw_head.decode("ascii").strip()
-        if not re.fullmatch(r"[a-f0-9]{40}", head):
-            raise HistoryError("Only SHA-1 repositories are currently supported.")
+        def resolve(ref: str) -> str:
+            value = _git(shadow, "rev-parse", "--verify", "--end-of-options",
+                         f"{ref}^{{commit}}", object_dir=objects).decode("ascii").strip()
+            if not re.fullmatch(r"[a-f0-9]{40}", value):
+                raise HistoryError("Only SHA-1 repositories are currently supported.")
+            return value
+
+        head = resolve(revision)
+        shallow = _git(shadow, "rev-parse", "--is-shallow-repository") == b"true\n"
+        if shallow and exclude is not None:
+            raise HistoryError("Commit ranges require complete ancestry.")
+        excluded = resolve(exclude) if exclude is not None else None
+        selection = (head,) if excluded is None else (head, f"^{excluded}")
         raw = _git(shadow, "rev-list", "--timestamp", "--parents", f"--max-count={limit + 1}",
-                   f"--skip={offset}", head, object_dir=objects)
+                   f"--skip={offset}", *selection, object_dir=objects)
         commits: list[Commit] = []
         for line in raw.decode("ascii").splitlines():
             fields = line.split()
             if (len(fields) < 2 or not re.fullmatch(r"[0-9]{1,20}", fields[0])
                     or any(not re.fullmatch(r"[a-f0-9]{40}", oid) for oid in fields[1:])):
                 raise HistoryError("Invalid Git commit metadata.")
-            commits.append(Commit(fields[1], tuple(fields[2:]), int(fields[0])))
-        shallow = _git(shadow, "rev-parse", "--is-shallow-repository") == b"true\n"
+            parents = tuple(fields[2:])
+            is_merge = None if shallow and not parents else len(parents) > 1
+            commits.append(Commit(fields[1], parents, int(fields[0]), is_merge))
         truncated = len(commits) > limit
         next_offset = offset + limit if truncated and offset + limit <= 100_000 else None
-        return History(head, tuple(commits[:limit]), truncated, shallow, offset, next_offset)
+        return History(
+            head, tuple(commits[:limit]), truncated, shallow, offset, next_offset, excluded
+        )
 
 
 @dataclass(frozen=True)

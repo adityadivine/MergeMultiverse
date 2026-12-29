@@ -10,6 +10,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
@@ -23,6 +25,8 @@ jobs:
         working-directory: engine
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
         with:
           version: "0.12.3"
@@ -30,3 +34,17 @@ jobs:
       - run: uv run --locked ruff check .
       - run: uv run --locked mypy src
       - run: uv run --locked pytest
+      - name: Live anonymous GitHub snapshot verification
+        env:
+          MM_LIVE_GITHUB_TEST: "1"
+        run: uv run --locked pytest -q tests/test_github.py -k live_public_snapshot_integrity
+        timeout-minutes: 3
+      - name: Network-disabled engine regression tests
+        timeout-minutes: 5
+        run: |
+          sudo unshare --net -- runuser -u "$(id -un)" -- sh -c '
+            test "$(ip -o link show | wc -l)" -eq 1 || exit 1
+            ip link show dev lo
+            test -z "$(ip route show)" || exit 1
+            MM_OFFLINE_NETWORK_TEST=1 exec "$1" -m pytest -q
+          ' sh "$PWD/.venv/bin/python"

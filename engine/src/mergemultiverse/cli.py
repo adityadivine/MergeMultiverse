@@ -27,12 +27,13 @@ def status() -> None:
 @app.command("history")
 def show_history(
     repository: Path, revision: str = "HEAD", limit: int = 100, offset: int = 0,
+    exclude: str | None = None,
 ) -> None:
     """Inspect bounded committed local history as JSON."""
     from mergemultiverse.history import HistoryError, inspect_history
 
     try:
-        result = inspect_history(repository, revision, limit, offset)
+        result = inspect_history(repository, revision, limit, offset, exclude)
     except HistoryError as exc:
         typer.echo(f"History unavailable: {exc}", err=True)
         raise typer.Exit(1) from exc
@@ -111,6 +112,113 @@ def github_default(owner: str, name: str, authenticated: bool = False) -> None:
         typer.echo(f"GitHub default branch unavailable: {exc}", err=True)
         raise typer.Exit(1) from exc
     typer.echo(json.dumps(asdict(result)))
+
+
+@app.command("github-pulls")
+def github_pulls(owner: str, name: str, sha: str, authenticated: bool = False) -> None:
+    """Look up GitHub pull request associations for a commit."""
+    from mergemultiverse.github import GitHubError, commit_pull_requests
+
+    try:
+        result = commit_pull_requests(owner, name, sha, _github_token(authenticated))
+    except GitHubError as exc:
+        typer.echo(f"GitHub pull request associations unavailable: {exc}", err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(json.dumps(asdict(result)))
+
+
+@app.command("github-commit-tree")
+def github_commit_tree(owner: str, name: str, sha: str, authenticated: bool = False) -> None:
+    """Inspect pinned GitHub commit and tree identities."""
+    from mergemultiverse.github import GitHubError, public_commit_tree
+
+    try:
+        result = public_commit_tree(owner, name, sha, _github_token(authenticated))
+    except GitHubError as exc:
+        typer.echo(f"GitHub commit metadata unavailable: {exc}", err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(json.dumps(asdict(result)))
+
+
+@app.command("github-tree")
+def github_tree(owner: str, name: str, sha: str, authenticated: bool = False) -> None:
+    """Inspect a bounded nonrecursive remote Git tree."""
+    from mergemultiverse.github import GitHubError, public_tree
+
+    try:
+        result = public_tree(owner, name, sha, _github_token(authenticated))
+    except GitHubError as exc:
+        typer.echo(f"GitHub tree unavailable: {exc}", err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(json.dumps(asdict(result)))
+
+
+@app.command("github-snapshot")
+def github_snapshot(
+    owner: str, name: str, tree_sha: str, cache: Path | None = None,
+) -> None:
+    """Acquire a small verified remote tree closure and report metadata only."""
+    from mergemultiverse.github import GitHubError, acquire_verified_snapshot
+    from mergemultiverse.object_cache import CacheError, ObjectCache
+
+    try:
+        if cache is None:
+            snapshot = acquire_verified_snapshot(owner, name, tree_sha)
+        else:
+            with ObjectCache(cache) as store:
+                snapshot = acquire_verified_snapshot(owner, name, tree_sha, cache=store)
+    except (GitHubError, CacheError) as exc:
+        typer.echo(f"GitHub snapshot unavailable: {exc}", err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(json.dumps({
+        "root_tree": snapshot.root_tree,
+        "tree_count": len(snapshot.trees),
+        "blob_count": len(snapshot.blobs),
+        "total_blob_bytes": snapshot.total_blob_bytes,
+        "gitlinks_acquired": False,
+        "commit_ancestry_acquired": False,
+    }))
+
+
+@app.command("github-ancestry")
+def github_ancestry(owner: str, name: str, sha: str) -> None:
+    """Inspect bounded remote ancestry metadata and unresolved parent IDs."""
+    from mergemultiverse.github import GitHubError, acquire_remote_ancestry
+
+    try:
+        ancestry = acquire_remote_ancestry(owner, name, sha)
+    except GitHubError as exc:
+        typer.echo(f"GitHub ancestry unavailable: {exc}", err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(json.dumps({**asdict(ancestry), "raw_commit_objects_verified": False}))
+
+
+@app.command("github-commit")
+def github_commit(owner: str, name: str, sha: str, cache: Path | None = None) -> None:
+    """Verify a reconstructable commit; optionally use a trusted local cache."""
+    from mergemultiverse.acquisition import VerifiedAcquisition
+    from mergemultiverse.github import GitHubError, _validate_names
+    from mergemultiverse.object_cache import CacheError, ObjectCache
+
+    try:
+        _validate_names(owner, name)
+        if cache is None:
+            result = VerifiedAcquisition(owner, name).commit(sha)
+        else:
+            with ObjectCache(cache) as store:
+                result = VerifiedAcquisition(owner, name, store).commit(sha)
+    except (GitHubError, CacheError) as exc:
+        typer.echo(f"GitHub commit unavailable: {exc}", err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(json.dumps({
+        "oid": result.oid,
+        "kind": result.kind,
+        "object_bytes": len(result.data),
+        "from_cache": result.from_cache,
+        "object_identity_verified": True,
+        "signature_verified": False,
+        "repository_membership_verified": False,
+    }))
 
 
 @app.command("universe-build")

@@ -79,6 +79,107 @@ Added `github-default`, which reads public repository metadata and resolves the 
 Added `--authenticated` for GitHub metadata, default-branch and history commands. Anonymous remains default. The explicit local `MERGEMULTIVERSE_GITHUB_TOKEN` value is validated, passed to the fixed-host child through stdin, omitted from command arguments/environment and checked against selected returned fields. Proxies and redirects remain disabled. Fixture tests cover opt-in behavior, header destination, invalid tokens, token-bearing remote metadata and sanitized history; no live authentication was performed. Isolated offline Ruff, mypy and 45 pytest tests passed on manifest `f5f51526524c6606c5927c596ce5e3dccdf357fa5f08b1c3c4b04dcd51a3c37a` and runner `f922b5a31ead8797dfdf76777a351503d1783a142cf703f9fcb9ca4e9fcaa5e9`. Foundation 52424667211 and Planning 52424667199 passed on earlier PR head `097e6d5`. Remote cloning, live API verification, Windows support, cancellation and broader security review remain incomplete.
 
 
+M02 local ranges and merge detection passed Ruff, mypy and 45 tests in the documented offline Bookworm container. Manifest `f71a40b32b80a2b975218ff48c7cbb036518b9e2663c980433b514e153d4ff1c`, runner `cd3c5801b628fd3fbe88958c37bd2db7b45d5132b71d4d2713072188ca796a2a`. Continuation pins both endpoints and shallow inputs cannot yield a range. Remote Git acquisition, caching, cancellation, PR association and live integration verification remain outstanding.
+
+M02 adds first-page GitHub pull request associations with provenance and a coverage flag. Offline Ruff, mypy and 46 tests passed, including the association fixture and repository identity mismatch rejection. Snapshot `0aa779abce0b29b841262b2ec3c3b13c165a50ab9774310747a7aa61ef000977`, runner `15029e082bb3a9f2b45d5b9bbccdcb642abb9df82e1b4e70c7c6f098a5d3aec8`. Foundation 52428124404 and Planning 52428124370 passed on prior head 8aa52fa. Live lookup, remote Git acquisition, cache and cancellation still require work.
+
+M02 Git subprocess interruption now kills and reaps the direct child and closes its output before propagating the interruption. An isolated regression interrupts the wait on a real Git child. Ruff, mypy and 47 tests passed with manifest `64e2f6aa703aa81cffc2c2d64a603d7780ca96c588f72cb4555fe6d2a432af3a` and runner `906837d37642b96bac5d6aac493d14c2b9b5e313f5a82cb87ca3a431ee345770`. Remote acquisition and cache remain open.
+
+M02 adds an explicit process-local anonymous pinned history cache with bounded capacity, TTL, LRU eviction and clear operation. It retains original retrieval timestamps and does not cache credentials or moving refs. Regression coverage was added in b8c4d06; isolated checks and exact-head CI are not yet verified. This is a library API, not persistent caching or a CLI cache. Remote acquisition and live verification remain open. Keep PR #3 draft.
+
+M02 remote metadata now includes pinned Git commit/tree identities and bounded nonrecursive tree inventories, exposed through github-commit-tree and github-tree. Unsafe path components and duplicate entries are rejected; truncation is explicit. These are API observations, not locally verified Git objects or a clone. Hosted workflow observations for be86056: [{"name":"Planning checks","status":"completed","conclusion":"success","id":52441733015},{"name":"Foundation checks","status":"completed","conclusion":"success","id":52441733077}]. Remote object acquisition and isolated verification remain open.
+
+M02 verified snapshot checkpoint (e87629d): anonymous API blob acquisition checks canonical Git SHA-1 and size; complete tree listings are reconstructed in canonical order and hash checked. In-memory tree closure acquisition deduplicates objects, excludes gitlinks, and bounds requests (32), blob bytes (8 MiB), and elapsed time (60 seconds checked between requests and before return; individual requests have their own timeout). CLI github-snapshot emits counts only. Tests cover corruption, tree ordering, truncation, deduplication, request limits and CLI disclosure. This is not a full repository clone: commit object bytes and ancestry are not acquired, and live API and isolated security verification are outstanding. No completion claim.
+
+M02 verification checkpoint 59657c9: Foundation run 52443168286 and Planning run 52443168377 passed, including live anonymous GitHub snapshot acquisition and network-disabled regression execution. Network namespace verification is not full container isolation. Bounded remote ancestry currently collects API metadata, not verified raw commit bytes. Persistent caching and full remote acquisition remain outstanding. PR #3 remains draft.
+
+
+## M02 persistent objects and commit acquisition checkpoint
+
+Implemented an opt-in SQLite content-addressed cache for anonymous verified blobs,
+trees and reconstructable commits. Cache hits are hash checked; corrupt entries
+are removed. Entry and payload budgets, LRU eviction, main database page limits,
+regular-file and sidecar checks, and transactional reads are implemented.
+The cache requires a trusted local directory; path checks are not race-proof
+against a hostile directory owner. The page budget does not bound temporary
+journal bytes. Shared connection tests establish sequential consistency only.
+
+Supported signed and standard unsigned commits can be reconstructed from API
+metadata and accepted only when the canonical SHA-1 matches. Unsigned
+reconstruction has bounded message, parent, identity and cumulative byte
+budgets. Unsupported encodings, headers, timezone offsets and representations
+fail closed. This is not general raw Git transport or full remote cloning.
+Object identity is not signature validity or repository membership.
+
+The github-commit CLI accepts an optional explicit cache path and emits metadata
+only. Snapshot acquisition still uses its separate bounded in-memory path.
+Tests cover cache reuse, corruption recovery, reconstruction and CLI reporting.
+The live snapshot test skips only the explicit anonymous rate-limit diagnostic;
+a skip is not evidence of successful live verification.
+
+Earlier exact-head CI at 3034456 passed Foundation 52444480022 and Planning
+52444480018, including live and network-disabled tests. Subsequent green CI
+through the CLI test batch was reported by the maintainer. Security regression
+checkpoint ac984de requires exact-head verification. No full container isolation
+claim is made. General remote acquisition, snapshot cache integration, Windows
+support and final acceptance review remain outstanding. PR #3 stays draft.
+
+
+## M02 snapshot cache checkpoint
+
+Snapshot acquisition now optionally reuses verified canonical tree and blob
+objects from the persistent cache. The github-snapshot command accepts
+--cache. Cached trees are decoded without materializing paths; cache hits
+carry no fresh remote retrieval provenance. The 32-object traversal budget
+counts cached objects as well as fetched objects. The existing elapsed-time
+and blob-byte limits remain in effect. Regression tests cover reopening a
+cache without network requests, the cached traversal budget and metadata-only
+CLI output. The maintainer reports green CI at checkpoint 96a191b.
+
+This supersedes the earlier outstanding snapshot cache integration item.
+General remote Git transport is still not implemented. The cache does not
+prove repository membership, and a cached snapshot is not a complete clone.
+Final acceptance review and documentation reconciliation remain required.
+
+
+## M02 acceptance review
+
+PLAN.md defines the milestone gate as real Git, unchanged sources and explicit
+history limitations. Local inspection implements bounded private snapshots,
+real Git integrity checks and pinned history traversal. Remote metadata and
+verified object acquisition supplement this local workflow, but do not provide
+general Git transport. The architecture and security boundaries are recorded in
+docs/architecture/M02_OBJECT_ACQUISITION.md and
+docs/security/M02_ACQUISITION_BOUNDARIES.md.
+
+The maintainer reported green CI through c433cf1. Documentation commits
+4a8a2e8 and 619c06d follow that checkpoint. Before marking the PR ready,
+confirm exact-head checks and reconcile the full repository acquisition
+requirements with the limited remote implementation. Do not interpret the
+short milestone gate as permission to silently waive broader requirements.
+M02 remains draft pending that determination.
+
+
+## M02 scope reconciliation
+
+Reviewed PLAN.md, docs/architecture/ARCHITECTURE.md, DATA_FLOW.md,
+docs/contracts/CONTRACTS.md and docs/security/THREAT_MODEL.md.
+The explicit M02 gate requires real Git, unchanged sources and explicit
+history limitations. The architecture and contracts require pinned object
+identities and bounded history; remote provenance is optional. They do not
+make full remote cloning an explicit M02 gate. Accordingly, the limited
+remote acquisition implementation is acceptable for the documented M02
+gate, with general Git transport retained as a future capability rather
+than claimed implemented. Remote-only repositories without sufficient
+verified objects remain unavailable for local replay.
+
+README reconciliation was committed in 0a7ddbc. This decision does not waive
+later end-to-end release requirements, adversarial isolation gates or
+unsupported-platform limitations. M02 is eligible for final exact-head
+CI and PR review; no merge or completed verification is claimed here.
+
+
+
 ## M03 stacked preview (M02 still open)
 
 Branch `feat/m03-universe-construction` is stacked on M02 draft head `c14d8d8`; neither milestone is merged. Foundation 52425316363 and Planning 52425316339 passed on that M02 head. Added canonical UUID/base/ordered-change/reference plans and bounded temporary single-parent commit-diff replay using a private Git index, with fixed synthetic commit metadata and no checkout. Results distinguish plan ID, tree and synthetic commit, report conflicts, and qualify selected-reference tree comparison. Source worktree changes are preserved. Root and merge commits, shallow history, persistent output and execution of builds/tests are not supported. `git apply --cached --3way` is a distinct policy, not Git cherry-pick. User-supplied repository UUIDs are not yet independently bound to a repository identity. The Git subprocess now uses system Git paths and a minimal environment, excludes inherited credentials/PATH and refuses a temporary directory inside the source repository.

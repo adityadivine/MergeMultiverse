@@ -1,4 +1,5 @@
 import base64
+import hashlib
 import io
 import json
 import os
@@ -411,3 +412,341 @@ def test_token_matching_exported_history_is_rejected(
     with pytest.raises(github.GitHubError, match="sensitive") as error:
         github.public_history("owner", "repo", token, token=token)
     assert token not in str(error.value)
+
+
+def test_commit_pull_association_preserves_provenance(monkeypatch: pytest.MonkeyPatch) -> None:
+    sha = "b" * 40
+    payload = [{"number": 7, "base": {"repo": {"full_name": "example/project"}}}]
+    monkeypatch.setattr(github, "_fetch", lambda request, token: envelope(payload))
+    output = CliRunner().invoke(app, ["github-pulls", "Example", "Project", sha])
+    assert output.exit_code == 0, output.output
+    data = json.loads(output.output)
+    assert data["numbers"] == [7]
+    assert data["source_url"].endswith(f"/commits/{sha}/pulls?per_page=30")
+    payload[0]["base"]["repo"]["full_name"] = "different/project"
+    with pytest.raises(github.GitHubError, match="invalid pull request"):
+        github.commit_pull_requests("Example", "Project", sha)
+
+
+def test_public_history_cache_is_bounded_and_expires(monkeypatch: pytest.MonkeyPatch) -> None:
+    sha = "a" * 40
+    now = [0.0]
+    calls: list[int] = []
+
+    def fetch(request: dict, token: str | None) -> bytes:
+        assert token is None
+        calls.append(request["page"])
+        return envelope([{"sha": sha, "parents": [],
+                          "commit": {"committer": {"date": "2026-01-01T00:00:00Z"}}}])
+
+    monkeypatch.setattr(github, "monotonic", lambda: now[0])
+    monkeypatch.setattr(github, "_fetch", fetch)
+    cache = github.PublicHistoryCache(capacity=1, ttl_seconds=10)
+    first = cache.history("owner", "repo", sha)
+    assert cache.history("owner", "repo", sha) is first
+    assert calls == [1]
+    now[0] = 10
+    assert cache.history("owner", "repo", sha) is not first
+    cache.history("owner", "repo", sha, page=2)
+    cache.history("owner", "repo", sha)
+    assert calls == [1, 1, 2, 1]
+    with pytest.raises(github.GitHubError):
+        cache.history("owner", "repo", sha, page=True)
+    cache.clear()
+    cache.history("owner", "repo", sha)
+    assert calls == [1, 1, 2, 1, 1]
+
+
+def test_remote_commit_tree_validates_identity(monkeypatch: pytest.MonkeyPatch) -> None:
+    sha = "a" * 40
+    tree = "b" * 40
+    parent = "c" * 40
+    payload = {"sha": sha, "tree": {"sha": tree}, "parents": [{"sha": parent}]}
+
+    def fetch(request: dict, token: str | None) -> bytes:
+        assert request["operation"] == "commit"
+        assert request["sha"] == sha
+        return envelope(payload)
+
+    monkeypatch.setattr(github, "_fetch", fetch)
+    result = CliRunner().invoke(app, ["github-commit-tree", "owner", "repo", sha])
+    assert result.exit_code == 0, result.output
+    data = json.loads(result.output)
+    assert data["tree"] == tree and data["parents"] == [parent]
+    payload["sha"] = parent
+    with pytest.raises(github.GitHubError, match="invalid Git commit"):
+        github.public_commit_tree("owner", "repo", sha)
+
+
+def test_remote_tree_inventory_rejects_unsafe_paths(monkeypatch: pytest.MonkeyPatch) -> None:
+    sha = "a" * 40
+    entry = {"path": "README.md", "mode": "100644", "type": "blob", "sha": "b" * 40}
+    payload = {"sha": sha, "tree": [entry], "truncated": True}
+    monkeypatch.setattr(github, "_fetch", lambda request, token: envelope(payload))
+    output = CliRunner().invoke(app, ["github-tree", "owner", "repo", sha])
+    assert output.exit_code == 0, output.output
+    data = json.loads(output.output)
+    assert data["truncated"] is True and data["entries"][0]["path"] == "README.md"
+    for path in ("../escape", "..", "a/b", "a\\b"):
+        entry["path"] = path
+        with pytest.raises(github.GitHubError, match="invalid tree"):
+            github.public_tree("owner", "repo", sha)
+    entry["path"] = "README.md"
+    payload["tree"].append(entry)
+    with pytest.raises(github.GitHubError, match="invalid tree"):
+        github.public_tree("owner", "repo", sha)
+
+
+def test_verified_blob_rejects_corruption(monkeypatch: pytest.MonkeyPatch) -> None:
+    blob = b"hello\n"
+    sha = hashlib.sha1(b"blob 6\0" + blob, usedforsecurity=False).hexdigest()
+    payload = {"sha": sha, "size": 6, "encoding": "base64",
+               "content": base64.b64encode(blob).decode() + "\n"}
+
+    def fetch(request: dict, token: str | None = None) -> bytes:
+        assert token is None and request["operation"] == "blob"
+        assert request["sha"] == sha
+        return envelope(payload)
+
+    monkeypatch.setattr(github, "_fetch", fetch)
+    assert github.public_verified_blob("owner", "repo", sha) == blob
+    for changes in ({"size": 7}, {"size": 1048577}, {"size": True},
+                    {"encoding": "utf8"}, {"content": "!!!!"},
+                    {"content": base64.b64encode(b"world\n").decode()},
+                    {"sha": "a" * 40}):
+        original = payload.copy()
+        payload.update(changes)
+        with pytest.raises(github.GitHubError, match="invalid or oversized blob"):
+            github.public_verified_blob("owner", "repo", sha)
+        payload.clear()
+        payload.update(original)
+
+
+def test_verified_tree_checks_canonical_order(monkeypatch: pytest.MonkeyPatch) -> None:
+    raw = b"100644 a.txt\0" + bytes.fromhex("b" * 40)
+    raw += b"40000 a\0" + bytes.fromhex("c" * 40)
+    sha = hashlib.sha1(f"tree {len(raw)}\0".encode() + raw,
+                       usedforsecurity=False).hexdigest()
+    payload = {"sha": sha, "truncated": False, "tree": [
+        {"path": "a", "mode": "040000", "type": "tree", "sha": "c" * 40},
+        {"path": "a.txt", "mode": "100644", "type": "blob", "sha": "b" * 40},
+    ]}
+    monkeypatch.setattr(github, "_fetch", lambda request, token=None: envelope(payload))
+    assert github.public_verified_tree("owner", "repo", sha).oid == sha
+    payload["truncated"] = True
+    with pytest.raises(github.GitHubError, match="truncated"):
+        github.public_verified_tree("owner", "repo", sha)
+    payload["truncated"] = False
+    payload["tree"][1]["sha"] = "d" * 40
+    with pytest.raises(github.GitHubError, match="hash mismatch"):
+        github.public_verified_tree("owner", "repo", sha)
+
+
+def test_snapshot_deduplicates_and_excludes_gitlinks(monkeypatch: pytest.MonkeyPatch) -> None:
+    root, child, blob, external = (c * 40 for c in "abcd")
+    calls: list[str] = []
+
+    def tree(owner: str, name: str, sha: str) -> github.RemoteTree:
+        calls.append(sha)
+        entries = (
+            github.RemoteTreeEntry("child", "040000", "tree", child),
+            github.RemoteTreeEntry("other", "040000", "tree", child),
+            github.RemoteTreeEntry("file", "100644", "blob", blob),
+            github.RemoteTreeEntry("external", "160000", "commit", external),
+        ) if sha == root else (github.RemoteTreeEntry("file", "100644", "blob", blob),)
+        return github.RemoteTree(sha, entries, False, "", "")
+
+    def acquire(owner: str, name: str, sha: str) -> bytes:
+        calls.append(sha)
+        return b"data"
+
+    monkeypatch.setattr(github, "public_verified_tree", tree)
+    monkeypatch.setattr(github, "public_verified_blob", acquire)
+    result = github.acquire_verified_snapshot("owner", "repo", root)
+    assert result.root_tree == root
+    assert len(result.trees) == 2
+    assert result.blobs == ((blob, b"data"),)
+    assert result.total_blob_bytes == 4
+    assert calls == [root, blob, child]
+
+
+def test_snapshot_request_budget(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[str] = []
+
+    def tree(owner: str, name: str, sha: str) -> github.RemoteTree:
+        calls.append(sha)
+        entries = tuple(github.RemoteTreeEntry(str(i), "100644", "blob", f"{i:040x}")
+                        for i in range(40))
+        return github.RemoteTree(sha, entries, False, "", "")
+
+    def acquire(owner: str, name: str, sha: str) -> bytes:
+        calls.append(sha)
+        return b""
+
+    monkeypatch.setattr(github, "public_verified_tree", tree)
+    monkeypatch.setattr(github, "public_verified_blob", acquire)
+    with pytest.raises(github.GitHubError, match="budget exceeded"):
+        github.acquire_verified_snapshot("owner", "repo", "a" * 40)
+    assert len(calls) == 32
+
+
+def test_snapshot_cli_does_not_print_blob_contents(monkeypatch: pytest.MonkeyPatch) -> None:
+    sha = "a" * 40
+    snapshot = github.VerifiedSnapshot(sha, (), (("b" * 40, b"private content"),), 15)
+    monkeypatch.setattr(github, "acquire_verified_snapshot", lambda *args: snapshot)
+    output = CliRunner().invoke(app, ["github-snapshot", "owner", "repo", sha])
+    assert output.exit_code == 0, output.output
+    assert "private content" not in output.output
+    data = json.loads(output.output)
+    assert data["blob_count"] == 1
+    assert data["total_blob_bytes"] == 15
+    assert data["commit_ancestry_acquired"] is False
+    assert data["gitlinks_acquired"] is False
+
+
+def test_remote_ancestry_tracks_merge_and_frontier(monkeypatch: pytest.MonkeyPatch) -> None:
+    head, left, right, root = (c * 40 for c in "abcd")
+    graph = {head: (left, right), left: (root,), right: (root,), root: ()}
+
+    def fetch(owner: str, name: str, sha: str) -> github.PublicCommitTree:
+        return github.PublicCommitTree(sha, "e" * 40, graph[sha], "", "")
+
+    monkeypatch.setattr(github, "public_commit_tree", fetch)
+    result = github.acquire_remote_ancestry("owner", "repo", head)
+    assert result.complete and not result.unresolved
+    assert tuple(c.commit for c in result.commits) == (head, left, right, root)
+
+    def chain(owner: str, name: str, sha: str) -> github.PublicCommitTree:
+        parent = f"{int(sha, 16) + 1:040x}"
+        return github.PublicCommitTree(sha, "e" * 40, (parent,), "", "")
+
+    monkeypatch.setattr(github, "public_commit_tree", chain)
+    result = github.acquire_remote_ancestry("owner", "repo", "0" * 40)
+    assert not result.complete and len(result.commits) == 32
+    assert result.unresolved == (f"{32:040x}",)
+
+
+def test_ancestry_cli_labels_unverified_objects(monkeypatch: pytest.MonkeyPatch) -> None:
+    sha = "a" * 40
+    result = github.RemoteAncestry(sha, (), (sha,), False)
+    monkeypatch.setattr(github, "acquire_remote_ancestry", lambda *args: result)
+    output = CliRunner().invoke(app, ["github-ancestry", "owner", "repo", sha])
+    assert output.exit_code == 0, output.output
+    data = json.loads(output.output)
+    assert data["complete"] is False
+    assert data["unresolved"] == [sha]
+    assert data["raw_commit_objects_verified"] is False
+
+
+@pytest.mark.skipif(os.environ.get("MM_LIVE_GITHUB_TEST") != "1",
+                    reason="explicit opt-in to anonymous live GitHub API")
+def test_live_public_snapshot_integrity() -> None:
+    try:
+        head = github.public_default_commit("octocat", "Hello-World")
+        commit = github.public_commit_tree("octocat", "Hello-World", head.commit)
+        snapshot = github.acquire_verified_snapshot("octocat", "Hello-World", commit.tree)
+    except github.GitHubError as exc:
+        if str(exc) == "GitHub rate limit reached; retry after the limit resets.":
+            pytest.skip("Anonymous GitHub API rate limited; live verification unavailable.")
+        raise
+    assert snapshot.root_tree == commit.tree
+    assert snapshot.trees and snapshot.blobs
+
+
+def test_raw_commit_identity_verification():
+    import hashlib
+
+    from mergemultiverse.github import GitHubError, verify_raw_commit
+
+    raw = b"tree " + b"a" * 40 + b"\n\nmessage\n"
+    oid = hashlib.sha1(
+        f"commit {len(raw)}\0".encode("ascii") + raw, usedforsecurity=False
+    ).hexdigest()
+    assert verify_raw_commit(oid, raw) == raw
+    with pytest.raises(GitHubError, match="hash mismatch"):
+        verify_raw_commit(oid, raw + b"x")
+    with pytest.raises(GitHubError, match="size limit"):
+        verify_raw_commit(oid, b"x" * (1024 * 1024 + 1))
+    with pytest.raises(GitHubError, match="SHA-1"):
+        verify_raw_commit("invalid", raw)
+
+
+def test_snapshot_reopens_from_cache(tmp_path, monkeypatch):
+    from mergemultiverse import github
+    from mergemultiverse.object_cache import ObjectCache, object_id
+
+    blob = b"snapshot content"
+    blob_oid = object_id("blob", blob)
+    raw_tree = b"100644 file.txt\0" + bytes.fromhex(blob_oid)
+    tree_oid = object_id("tree", raw_tree)
+    entry = github.RemoteTreeEntry("file.txt", "100644", "blob", blob_oid)
+    tree = github.RemoteTree(tree_oid, (entry,), False, "", "")
+    monkeypatch.setattr(github, "public_verified_tree", lambda *args: tree)
+    monkeypatch.setattr(github, "public_verified_blob", lambda *args: blob)
+    path = tmp_path / "objects.sqlite3"
+    with ObjectCache(path) as cache:
+        first = github.acquire_verified_snapshot("owner", "repo", tree_oid, cache=cache)
+        assert cache.stats()["entries"] == 2
+
+    def unexpected_fetch(*args):
+        pytest.fail("A cached snapshot must not fetch remote objects")
+
+    monkeypatch.setattr(github, "public_verified_tree", unexpected_fetch)
+    monkeypatch.setattr(github, "public_verified_blob", unexpected_fetch)
+    with ObjectCache(path) as cache:
+        second = github.acquire_verified_snapshot("owner", "repo", tree_oid, cache=cache)
+    assert first == second
+
+
+def test_cached_snapshot_respects_object_budget(tmp_path, monkeypatch):
+    from mergemultiverse.object_cache import ObjectCache, object_id
+
+    entries = []
+    with ObjectCache(tmp_path / "objects.sqlite3") as cache:
+        for index in range(32):
+            data = str(index).encode()
+            oid = object_id("blob", data)
+            cache.put("blob", oid, data)
+            entries.append(f"100644 file{index:02d}\\0".encode().replace(b"\\0", b"\0")
+                           + bytes.fromhex(oid))
+        raw = b"".join(entries)
+        root = object_id("tree", raw)
+        cache.put("tree", root, raw)
+
+        def unexpected_fetch(*args):
+            pytest.fail("Cached objects must not trigger remote requests")
+
+        monkeypatch.setattr(github, "public_verified_tree", unexpected_fetch)
+        monkeypatch.setattr(github, "public_verified_blob", unexpected_fetch)
+        with pytest.raises(github.GitHubError, match="budget exceeded"):
+            github.acquire_verified_snapshot("owner", "repo", root, cache=cache)
+
+
+def test_snapshot_cli_cache(tmp_path, monkeypatch):
+    from mergemultiverse.object_cache import ObjectCache, object_id
+
+    data = b"private cached payload"
+    oid = object_id("blob", data)
+    raw = b"100644 file.txt\0" + bytes.fromhex(oid)
+    root = object_id("tree", raw)
+    path = tmp_path / "objects.sqlite3"
+    with ObjectCache(path) as cache:
+        cache.put("blob", oid, data)
+        cache.put("tree", root, raw)
+
+    def unexpected_fetch(*args):
+        pytest.fail("CLI cache hit must not fetch remote objects")
+
+    monkeypatch.setattr(github, "public_verified_tree", unexpected_fetch)
+    monkeypatch.setattr(github, "public_verified_blob", unexpected_fetch)
+    result = CliRunner().invoke(
+        app, ["github-snapshot", "owner", "repo", root, "--cache", str(path)],
+    )
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.output)
+    assert payload["root_tree"] == root
+    assert payload["tree_count"] == 1
+    assert payload["blob_count"] == 1
+    assert payload["total_blob_bytes"] == len(data)
+    assert payload["commit_ancestry_acquired"] is False
+    assert data.decode() not in result.output

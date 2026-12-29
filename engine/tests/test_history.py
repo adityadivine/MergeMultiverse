@@ -32,6 +32,12 @@ def test_real_history_is_bounded_and_preserves_worktree(tmp_path: Path) -> None:
     assert result.head == head
     assert result.truncated and not result.shallow
     assert result.commits[0].parents == (first,)
+    assert result.commits[0].is_merge is False
+    ranged = inspect_history(tmp_path, head, exclude=first)
+    assert ranged.excluded == first
+    assert [commit.oid for commit in ranged.commits] == [head]
+    with pytest.raises(HistoryError, match="pinned exclusion"):
+        inspect_history(tmp_path, head, offset=1, exclude="HEAD")
     assert result.commits[0].committed_at_unix > 0
     assert result.next_offset == 1
     page = inspect_history(tmp_path, head, limit=1, offset=1)
@@ -83,6 +89,7 @@ def test_shallow_history_reports_missing_ancestry(tmp_path: Path) -> None:
     assert result.shallow
     assert not result.truncated
     assert len(result.commits) == 1
+    assert result.commits[0].is_merge is None
     with pytest.raises(HistoryError, match="shallow"):
         inspect_changes(clone, result.head)
 
@@ -370,6 +377,33 @@ def test_rename_detection_reports_budget_skip(tmp_path: Path) -> None:
     assert result.rename_detection == "skipped_budget"
     assert len(result.files) == 202
     assert {item.status for item in result.files} == {"A", "D"}
+
+
+def test_git_interrupt_reaps_child(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from mergemultiverse import history
+
+    original = subprocess.Popen
+    children = []
+
+    def interrupt_first_wait(*args, **kwargs):
+        child = original(*args, **kwargs)
+        children.append(child)
+        wait = child.wait
+
+        def interrupted(timeout=None):
+            if timeout == 10:
+                raise KeyboardInterrupt
+            return wait(timeout)
+
+        child.wait = interrupted
+        return child
+
+    monkeypatch.setattr(history.subprocess, "Popen", interrupt_first_wait)
+    with pytest.raises(KeyboardInterrupt):
+        history._git(tmp_path, "--version")
+    assert children[0].returncode is not None
+    assert children[0].stdout.closed
+
 
 
 def test_git_subprocess_does_not_inherit_credentials_or_path(
