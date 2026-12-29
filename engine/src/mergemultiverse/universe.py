@@ -40,8 +40,11 @@ class UniversePlan:
 
         selected: set[str] = set()
         for commit, parent in self.mainlines:
-            if commit not in self.changes or commit in selected or not 1 <= parent <= 1000:
+            if (commit not in self.changes or commit in selected
+                    or type(parent) is not int or not 1 <= parent <= 1000):
                 raise HistoryError("Select one valid mainline per merge change.")
+            if self.changes.count(commit) != 1:
+                raise HistoryError("Repeated merge changes require operation-specific mainlines.")
             selected.add(commit)
 
     def canonical_bytes(self) -> bytes:
