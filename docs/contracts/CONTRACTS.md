@@ -15,3 +15,33 @@ Status: requirements, not an implemented schema. Version every portable artifact
 - AI claims: evidence associations and source scope are checked, but citation existence alone does not entail support. Historical cutoffs and proposal approvals are enforced outside the model.
 
 These are design constraints, not a published wire format. M01 must produce actual schemas, examples and cross-runtime checks; no compatibility is claimed until those pass.
+
+## Universe plan v1 preview
+
+`packages/contracts/schemas/universe-plan-v1.json` describes the current
+commit-diff-only plan representation, with a shared example and canonical
+encoding vector. Serialize the validated plan as compact JSON with object keys
+sorted lexicographically, preserving array order, and encode as ASCII. All v1
+string fields are restricted to ASCII. The plan ID is SHA-256 of those bytes;
+there is no separate domain prefix in v1. This identifier is not an approval
+digest or proof that the repository matches the supplied UUID. Structural schema
+validation alone cannot check commit existence or merge parent semantics. The
+engine rejects repeated commits with commit-keyed mainlines; operation-indexed
+mainlines explicitly bind parents to occurrences. Other operation types,
+budget inputs and full investigation interchange remain future contracts.
+The local `universe-build-plan` command accepts at most 65,536 bytes of v1
+JSON, rejects duplicate and unknown fields, and checks engine-specific plan
+semantics before construction. Schema validation cannot establish that a
+repository UUID corresponds to the selected local repository.
+
+`change-description-v1.json` describes the structural output of
+`change-describe`. Its example is synthetic. Structural validation does not
+verify the change digest, selected parent, path safety, repository identity or
+Git object existence; consumers need semantic checks before trusting imported
+descriptions. It is not yet a complete portable change or investigation model.
+
+`universe-result-v1.json` describes CLI construction output. It identifies a
+separately retained canonical plan by digest and distinguishes a constructed
+tree from conflicts, unsupported operations, cancellation and failure. Result
+objects do not embed the input plan. The schema checks basic status consistency,
+not Git object existence, conflict-path safety or the truth of reference quality.

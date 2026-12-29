@@ -177,3 +177,206 @@ README reconciliation was committed in 0a7ddbc. This decision does not waive
 later end-to-end release requirements, adversarial isolation gates or
 unsupported-platform limitations. M02 is eligible for final exact-head
 CI and PR review; no merge or completed verification is claimed here.
+
+
+
+## M03 stacked preview (M02 still open)
+
+Branch `feat/m03-universe-construction` is stacked on M02 draft head `c14d8d8`; neither milestone is merged. Foundation 52425316363 and Planning 52425316339 passed on that M02 head. Added canonical UUID/base/ordered-change/reference plans and bounded temporary single-parent commit-diff replay using a private Git index, with fixed synthetic commit metadata and no checkout. Results distinguish plan ID, tree and synthetic commit, report conflicts, and qualify selected-reference tree comparison. Source worktree changes are preserved. Root and merge commits, shallow history, persistent output and execution of builds/tests are not supported. `git apply --cached --3way` is a distinct policy, not Git cherry-pick. User-supplied repository UUIDs are not yet independently bound to a repository identity. The Git subprocess now uses system Git paths and a minimal environment, excludes inherited credentials/PATH and refuses a temporary directory inside the source repository.
+
+Isolated offline Ruff, mypy and 51 pytest tests passed on manifest `bd82c1ea6b41e4d9f97c0b6022f8bd898d6412fc18ceb2373c2d78579659c2c4` and runner `c6c7fe22683745d6d8adb42249bcba155d9fd485c60b42a45b56f0374e43fb88`. Synthetic cases verified repeated determinism, equal trees for independent ordering against an actual Git reference tree, different synthetic histories, source-worktree isolation, conflicts, reference mismatch and explicit root/merge rejection. No real untrusted repository was executed or audited. M03 remains incomplete: durable objects, explicit merge/mainline operations, richer change models, broader security tests and M02 completion are required. Next: publish the M03 stack as a draft PR targeting M02, inspect exact-head CI, then continue missing M02/M03 requirements.
+
+
+M03 draft PR #4 passed Foundation 52427321669 and Planning 52427321633 on 18dc45d. The next increment adds explicit one-based merge parent selection. Isolated Ruff, mypy and 51 tests passed, including tree equality from each of two selected parents and rejection of a missing or out-of-range parent. Manifest `a6948b3c71f61200ff7a94b24f533af445122cea279ff8217f04da0f5c5cc820`, runner `9b3df4acb7215aa0b2b727761b6b9dfbfe49b643e2b3e028d874a6aa58599cfc`. Durable output and the unfinished M02 dependency remain open.
+
+
+## M03 synchronized implementation audit
+
+PR #4 now targets main. Merge af91c15 reconciles the M02 squash commit
+b22bdd1 with the existing M03 head 110b343 without rewriting either history.
+Source inspection confirms canonical SHA-256 plan identities, ordered
+single-parent replay, explicit merge mainlines, deterministic synthetic
+commits, private index construction, basic conflict classification and
+reference tree comparison. Existing tests exercise independent orderings,
+source worktree preservation, deterministic replay, conflicts and both
+merge parent selections. These are source observations, not fresh test results.
+
+This audit predates root replay, structured conflicts, stricter mainlines,
+deadline propagation and optional pack export. Remaining work includes typed
+operation and failure contracts, repeated-merge semantics, aggregate replay
+storage limits, cancellation, structural comparisons and portable vectors.
+The deadline is propagated to Git and snapshot operations but does not prove
+a hard deadline for every filesystem operation. A failed Git apply without unmerged index
+entries is not necessarily an infrastructure failure. Reference equality
+establishes tree identity only. Existing source-preservation coverage does
+not establish full adversarial isolation.
+
+Next gate: exact-head CI on the synchronized branch, then change modelling.
+
+
+M03 PR #4 final head b964bc9 had Planning 52449363004 pass and Foundation 52449362966 fail on two Ruff E501 lines. Corrected both lines. Local offline container verification could not start because the Docker Desktop Linux engine pipe was absent. Hosted verification of the correction remains pending. M02 main merge is b22bdd1; do not treat earlier progress notes as current.
+
+On head 81fea8a, Planning 52461909304 passed; Foundation 52461909330
+passed Ruff and mypy but pytest reported 109 passed, 2 skipped, and one
+failure: the old-Git test double did not accept the new deadline argument.
+The test double now forwards the full Git helper interface; this fix awaits CI.
+
+
+M03 head a73c7bf: Planning 52462139738 passed; Foundation 52462139931
+web and engine jobs passed. Engine pytest: 110 passed, 2 skipped; network-disabled
+regression: 111 passed, 1 skipped. Live anonymous snapshot step completed successfully.
+These results do not establish completion of outstanding M03 acceptance work.
+
+M03 exact PR head 9987a83 passed Planning 52462253574 and Foundation 52462253642.
+Review found pack export used `--all`, including unrelated refs. Changed the pack
+input to the constructed commit only and added a real Git pack import regression
+checking an unrelated branch is absent. Reachable base ancestry remains included
+and can contain private data. Hosted verification of this change is pending.
+
+On f16b877, Planning 52464019150 passed. Foundation 52464019022 engine
+passed Ruff, mypy, pytest (111 passed, 2 skipped), live snapshot verification
+(1 passed), and network-disabled regressions (112 passed, 1 skipped). The web
+check completed successfully; the enclosing job was finishing at inspection.
+
+M03 head ec562ca passed Foundation 52464120560 and Planning 52464120545.
+Added a commit-diff universe plan schema, shared example and canonical SHA-256
+vector, with independent Python and TypeScript contract checks. Schema-only
+validation cannot enforce Git semantics or all engine invariants. This batch
+has not yet been verified in CI; M03 remains incomplete.
+
+On c6217ba, Foundation 52465410163 engine passed; web typecheck failed
+because the vector test imported `node:crypto` without Node type declarations.
+The test now uses Web Crypto in the Node test environment; CI remains pending.
+Offline isolated engine snapshot manifest `da0caea76a2948dfbe8fc8dba250e5bd94483dbc3f928e2a923aa86b562f73e5`,
+runner `194f456d16844836eeb3bec6dff7606ed2d6967df91e2e12b3a8b7204fbbac20`:
+source-free preflight passed; Python 3.13 Bookworm image digest
+`sha256:13fd93ea124518ab0c504b2eabd13e11d22706a958c82c0091b0399f22c2f82f`,
+network none, nonroot, read-only root and input, all capabilities dropped,
+no-new-privileges, seccomp, 1 GiB memory, two CPUs and 128 processes.
+Offline hash-pinned dependencies, Ruff, mypy and pytest passed (113 passed,
+1 skipped). This does not verify the web test or adversarial container isolation.
+
+Head a477ed8 passed Planning 52465647653 and Foundation 52465647491,
+including the Python and TypeScript shared contract/vector checks. Added an
+internal typed `ApplyCommitDiff` operation used by canonicalization and replay;
+this does not implement other change types or operation-specific repeated
+merge mainlines. Isolated offline Ruff, mypy and pytest passed (113 passed,
+1 skipped) with the same image and limits described above. Snapshot manifest
+`9817091ffcefd5174796527b0261085a5d18dcadd98ebcdf4c58a5df7adb6d8c`,
+runner `93ef2d3b63fc38cd1feab5924a8124815d7eddab33f371d5d740596bd710b760`.
+Hosted CI for the operation-model changes remains pending.
+
+Head 7a4a090 passed Foundation 52465866964 and Planning 52465866939.
+Added operation-indexed mainline selection, including a CLI option, so repeated
+merge commits can use explicit parent choices. A real synthetic Git fixture
+checks both indexed parents and the CLI path; this applies diffs and does not
+reconstruct a merge. Offline isolated Ruff, mypy and pytest passed (113 passed,
+1 skipped) under the previously recorded image and limits. Snapshot manifest
+`18f7e240589228d82c3feaabe93a360b96eaccc92ae75878877442a8ab97528f`,
+runner `d7117acd7539e4391b71d91c65ef417bd5953d3f2508a8a08ec10d47f3e70090`.
+Hosted verification remains pending.
+
+Head 7499e39 passed Foundation 52466144253 and Planning 52466144264.
+Added bounded v1 JSON plan import with duplicate/unknown-field rejection,
+engine semantic checks and `universe-build-plan`; real Git replay verifies the
+imported plan ID and resulting tree. Offline isolated Ruff, mypy and pytest
+passed (114 passed, 1 skipped) under the previously recorded image and limits.
+Snapshot manifest `fd63b47cd4b239362aa373c1ee77de8fe5af4e89feda15b25e3771197f65e735`,
+runner `cf9e106c10c93bf73cb4bf3ac47ae87b8efb4e8562aa99b1ab5df74ea391610c`.
+Hosted CI for plan import remains pending. M03 still lacks a broader change
+provenance model and complete hostile-repository verification.
+
+Head 0b047fc passed Foundation 52466494013 and Planning 52466494042.
+Added bounded local commit-diff descriptions with explicit merge parent,
+original parents, base/target, patch digest, affected paths, stable change ID,
+Git version, provenance and limitations; `change-describe` exposes this preview.
+Synthetic Git tests cover root commits, both merge parents, actual patch hashes,
+truncation, stable identities, CLI output and preservation of dirty worktrees.
+Offline Ruff, mypy and pytest passed (116 passed, 1 skipped), using the previously
+recorded image and limits. Manifest
+`355835dcbdd58cbfa1b723f8a729b6086253598b222f0f5134bb2c037aac7b52`,
+runner `8bc7ac6cb04caf47fa9a119b2940f808d6553df601e9b7d48906da57e0e7894a`.
+Hosted CI pending. Other change types, cross-runtime change contracts and broad
+hostile-repository security verification remain open.
+
+Head 38b35a2 passed Foundation 52467106760 and Planning 52467106766.
+Added a versioned structural schema for commit-diff descriptions, a synthetic
+example and Python/TypeScript checks, including validation of actual generated
+Git output. Structural validation does not prove provenance or safe paths.
+Offline isolated Ruff, mypy and pytest passed (117 passed, 1 skipped), under the
+previously recorded image and limits. Manifest
+`e7a5ea758afaebaa4c83b25b27e7e52e60a4c6a44b65abb6082ba43abb1ade1e`,
+runner `56e0255dcbcbdc4b40e0cfb1419b30be7a893353d4fd51716b4a293177106200`.
+The TypeScript check and latest head require hosted CI.
+
+Head 53c3994 passed Foundation 52467378616 and Planning 52467378621.
+Git apply timeouts and output-limit failures now produce distinct failure kinds,
+instead of being interpreted as index conflicts. Tests use a real oversized Git
+blob to exercise the output limit, an already-expired deadline for timeout type,
+and injected apply failures for classification; they do not simulate a real
+long-running Git timeout. Offline isolated Ruff, mypy and pytest passed
+(120 passed, 1 skipped) with the previously recorded image and limits. Manifest
+`4021de758f3fe59e009f053a705dd80e9babbc5f57a3f80a92910de835fbc82d`,
+runner `6b13faef54ad5f33fb7cd941bc0d2fbd10ce0d918e9762af1a96bd4975fe5f24`.
+Hosted CI pending. Failures outside apply are not yet all structured results.
+
+Head d79a65b passed Foundation 52467650683 and Planning 52467650785.
+Added cooperative cancellation to snapshot traversal and Git child waits;
+cancelled construction returns no result objects and a conservative reference
+quality. Tests check cancellation before a real Git child wait, child reaping,
+and preservation of a dirty source with no pack export. A single blocking
+filesystem operation remains noninterruptible and late pack cancellation may
+arrive after success. Offline Ruff, mypy and pytest passed (122 passed, 1 skipped)
+using the previously recorded image and limits. Manifest
+`2ea358d11d9f4a420bcab6b9bc7d83baabd357ee6c22cbe7d731eca4b9a84bd0`,
+runner `343fd018197983c147e0892a7613c47aadf04c8cfa16fe4a464030c06e5c19e7`.
+Hosted CI pending; no full hostile-repository security claim is made.
+
+Head 73f7d6b passed Foundation 52468867676 and Planning 52468867650.
+Added the versioned universe-result contract and made construction CLI output
+use it; actual constructed, conflict, failure, unsupported and cancelled
+engine results are checked against the schema. The result references a plan ID
+and does not embed its plan. Offline isolated Ruff, mypy and pytest passed
+(123 passed, 1 skipped); manifest
+`6530f037903d55499d7ff4dd5c3faf2c73bc53f1e1f017755fcb038858003601`,
+runner `4fb3e2622a3e8cc792385269b7ea2673c9faf554ac00451a2c1075ba16d085e7`.
+Same image, preflight and limits as above. Hosted TypeScript and exact-head
+checks remain pending; this contract does not validate Git object existence.
+
+Head ca05e42 passed Foundation 52469332372 and Planning 52469332358.
+Strengthened the pack test to restore a constructed synthetic commit and verify
+its tree, parent and contents, while excluding an unrelated ref. Added tests for
+existing-file and source-directory export rejection, symlink destination, and
+replay with a malicious source fsmonitor setting; dirty source contents and Git
+config are preserved in the fixture. Offline Ruff, mypy and pytest passed
+(125 passed, 1 skipped) using the previously recorded image and limits. Manifest
+`8e4d45f3b62773f0217a55d2154f26890e7a5feb372371e3788a4a9e4e8db663`,
+runner `779cd8833eda736ed68e3fb1c71041855788ecbd81a41b1f66e5ac8c050904fb`.
+Hosted verification of the strengthened tests remains pending. The fixture does
+not establish security for untrusted or concurrently modified repositories.
+
+## M03 acceptance review
+
+The PLAN.md M03 gate requires deterministic synthetic universes, recorded
+conflicts and explicit merge semantics. The supported commit-diff path now has
+canonical plans and change descriptions, a portable result, deterministic
+synthetic commits, root and ordered commit replay, explicit per-operation merge
+parents, reference-tree qualification, conflict stages, cooperative
+cancellation and an opt-in pack. Synthetic Git tests exercise both orders of
+independent changes, stable plans and commits, conflicting changes, reference
+match and mismatch, both merge parents, repeated merge selections, source
+worktree/config preservation and pack restoration. The latest isolated snapshot
+passed Ruff, mypy and 125 tests with one skip as recorded above. The milestone
+head 21505ea passed Foundation 52469725793 and Planning 52469725628. This
+acceptance note is documentation-only and its exact-head checks remain pending.
+
+This gate does not mean all product operations exist. PR patch and arbitrary
+patch ingestion, cherry-pick-equivalent replay, actual merge reconstruction,
+revert and branch transplantation are not implemented; they remain product
+requirements, with counterfactual interventions explicitly in M11. Replay
+currently supports only POSIX systems with the required no-follow APIs, rejects
+shallow repositories and trusts the caller's repository UUID. Source snapshots
+are not globally atomic; do not use with untrusted or concurrently modified
+repositories or untrusted pack-parent directories. A hard aggregate replay
+disk quota and comprehensive hostile-repository audit remain release work.
+The result is evidence of tree construction, not build or runtime behavior.

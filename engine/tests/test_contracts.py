@@ -3,6 +3,8 @@ from pathlib import Path
 
 from jsonschema import Draft202012Validator
 
+from mergemultiverse.universe import UniversePlan
+
 ROOT = Path(__file__).resolve().parents[2] / "packages" / "contracts"
 
 
@@ -15,3 +17,56 @@ def test_shared_capabilities_contract() -> None:
     assert not validator.is_valid({**example, "schemaVersion": "2.0.0"})
     assert not validator.is_valid({**example, "capabilities": ["history", "history"]})
     assert not validator.is_valid({**example, "unexpected": True})
+
+
+def test_universe_plan_contract_matches_engine_encoding() -> None:
+    schema = json.loads((ROOT / "schemas/universe-plan-v1.json").read_text(encoding="utf-8"))
+    example = json.loads((ROOT / "examples/universe-plan-v1.json").read_text(encoding="utf-8"))
+    Draft202012Validator.check_schema(schema)
+    validator = Draft202012Validator(schema)
+    assert validator.is_valid(example)
+    operations = example["operations"]
+    plan = UniversePlan(example["repository_id"], example["base"],
+                        tuple(item["commit"] for item in operations), example["reference"],
+                        tuple((item["commit"], item["mainline"]) for item in operations
+                              if "mainline" in item))
+    assert json.loads(plan.canonical_bytes()) == example
+    assert plan.canonical_bytes().decode("ascii") == json.dumps(
+        example, sort_keys=True, separators=(",", ":"), ensure_ascii=True
+    )
+    vector = json.loads((ROOT / "examples/universe-plan-v1-vector.json").read_text(
+        encoding="utf-8"
+    ))
+    assert plan.canonical_bytes().decode("ascii") == vector["canonical"]
+    assert plan.identity == vector["sha256"]
+    assert UniversePlan.from_json(json.dumps(example).encode()).identity == vector["sha256"]
+    assert [(op.kind, op.commit, op.mainline) for op in plan.operations] == [
+        ("apply_commit_diff", operations[0]["commit"], None),
+        ("apply_commit_diff", operations[1]["commit"], 2),
+    ]
+    assert not validator.is_valid({**example, "version": "2"})
+    assert not validator.is_valid({**example, "base": "A" * 40})
+    assert not validator.is_valid({**example, "operations": [{**operations[0], "mainline": 0}]})
+    assert not validator.is_valid({**example, "operations": operations * 16})
+
+
+def test_shared_change_description_contract() -> None:
+    schema = json.loads((ROOT / "schemas/change-description-v1.json").read_text(encoding="utf-8"))
+    example = json.loads((ROOT / "examples/change-description-v1.json").read_text(encoding="utf-8"))
+    Draft202012Validator.check_schema(schema)
+    validator = Draft202012Validator(schema)
+    assert validator.is_valid(example)
+    assert not validator.is_valid({**example, "version": "2"})
+    assert not validator.is_valid({**example, "patch_sha256": "a" * 63})
+    assert not validator.is_valid({**example, "affected_paths": ["a"] * 1001})
+
+
+def test_shared_universe_result_contract() -> None:
+    schema = json.loads((ROOT / "schemas/universe-result-v1.json").read_text(encoding="utf-8"))
+    example = json.loads((ROOT / "examples/universe-result-v1.json").read_text(encoding="utf-8"))
+    Draft202012Validator.check_schema(schema)
+    validator = Draft202012Validator(schema)
+    assert validator.is_valid(example)
+    assert not validator.is_valid({**example, "status": "conflict"})
+    assert not validator.is_valid({**example, "commit": None})
+    assert not validator.is_valid({**example, "version": "2"})

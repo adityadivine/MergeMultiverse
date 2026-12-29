@@ -1,3 +1,3 @@
 # Contracts
 
-`capabilities-v1.json` is the initial structural contract; its shared example is validated in Python and TypeScript tests. No investigation interchange schema or cross-runtime semantic validation is available yet. The remaining planned boundaries are described in [CONTRACTS.md](../../docs/contracts/CONTRACTS.md).
+The capabilities, universe-plan, universe-result and change-description v1 schemas have shared examples checked in Python and TypeScript. Universe plans describe only commit-diff replay. Results reference a separately retained plan by ID. Change descriptions are structural data; schema validation does not establish repository identity, hash correctness, safe paths or merge semantics. Repeated commits need operation-indexed mainlines when a parent is selected. These are not investigation interchange contracts. The remaining planned boundaries are described in [CONTRACTS.md](../../docs/contracts/CONTRACTS.md).

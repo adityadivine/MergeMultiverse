@@ -30,3 +30,22 @@ Public default-branch resolution fetches metadata and then resolves the observed
 
 
 The token is validated before use and selected output fields are checked for accidental token inclusion. Redirects and proxies remain disabled for authenticated requests. These controls have fixture tests, not a live private-repository verification. Repository names, branch names and other selected metadata from an authenticated request may themselves be sensitive.
+
+
+The M03 preview applies bounded patches to a private bare-repository index, without checkout; source repository configuration is not copied and Git receives a minimal environment and a system executable path. This reduces helper and worktree exposure but has not undergone a complete hostile-repository audit. Synthetic objects are discarded unless explicitly exported, and no build or test from the analyzed repository is executed. Do not use the preview on untrusted or concurrently modified repositories.
+
+An optional pack export includes the constructed commit and everything reachable from it,
+including base ancestry and potentially sensitive source content. It is not a sanitized
+artifact. The export should exclude unrelated refs; a Git round-trip regression tests that
+boundary, but it does not establish protection against all disclosure or filesystem races.
+
+Change descriptions expose repository-relative paths and Git object identifiers;
+these may reveal private information even though local filesystem paths and Git
+configuration are not exported. A patch digest identifies the observed bytes,
+not authorship, repository membership or trusted provenance.
+
+Cooperative cancellation checks metadata copy and Git child execution and reaps
+the direct Git child. It does not interrupt an individual filesystem operation,
+and cancellation is not evidence of isolation against a malicious kernel or
+arbitrary subprocess trees. Pack destination paths still require a trusted,
+nonconcurrently modified parent directory.

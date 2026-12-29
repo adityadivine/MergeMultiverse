@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mergemultiverse.local.invalid/schemas/change-description-v1.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "change_id", "repository_id", "commit", "parents", "base", "target", "mainline", "kind", "patch_sha256", "affected_paths", "paths_truncated", "provenance", "git_version", "limitations"],
+  "properties": {
+    "version": {"const": "1"},
+    "change_id": {"$ref": "#/$defs/sha256"},
+    "repository_id": {"type": "string", "minLength": 36, "maxLength": 36, "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"},
+    "commit": {"$ref": "#/$defs/oid"},
+    "parents": {"type": "array", "maxItems": 25575, "items": {"$ref": "#/$defs/oid"}},
+    "base": {"anyOf": [{"$ref": "#/$defs/oid"}, {"type": "null"}]},
+    "target": {"$ref": "#/$defs/oid"},
+    "mainline": {"anyOf": [{"type": "integer", "minimum": 1, "maximum": 1000}, {"type": "null"}]},
+    "kind": {"const": "apply_commit_diff"},
+    "patch_sha256": {"$ref": "#/$defs/sha256"},
+    "affected_paths": {"type": "array", "maxItems": 1000, "items": {"type": "string", "minLength": 1, "maxLength": 4096}},
+    "paths_truncated": {"type": "boolean"},
+    "provenance": {"const": "isolated_local_git_snapshot"},
+    "git_version": {"type": "string", "minLength": 1, "maxLength": 256},
+    "limitations": {"type": "array", "maxItems": 20, "items": {"type": "string", "minLength": 1, "maxLength": 4096}}
+  },
+  "$defs": {
+    "oid": {"type": "string", "minLength": 40, "maxLength": 40, "pattern": "^[0-9a-f]{40}$"},
+    "sha256": {"type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[0-9a-f]{64}$"}
+  }
+}

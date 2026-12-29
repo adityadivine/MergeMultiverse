@@ -1,0 +1,11 @@
+{
+  "version": "1",
+  "repository_id": "f6e2e1c4-93ba-4591-81ca-35c5594beabd",
+  "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "reference": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "operations": [
+    {"kind": "apply_commit_diff", "commit": "cccccccccccccccccccccccccccccccccccccccc"},
+    {"kind": "apply_commit_diff", "commit": "dddddddddddddddddddddddddddddddddddddddd", "mainline": 2}
+  ],
+  "policy": "git-apply-cached-3way-v1"
+}

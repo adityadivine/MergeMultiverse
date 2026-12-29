@@ -3,6 +3,7 @@ import json
 import os
 from dataclasses import asdict
 from pathlib import Path
+from typing import Annotated
 
 import typer
 
@@ -18,7 +19,8 @@ def main() -> None:
 def status() -> None:
     """Show implemented capabilities."""
     typer.echo(
-        "Local history preview available; universe construction and experiments are unavailable."
+        "Local history and temporary replay previews available; "
+        "runtime experiments are unavailable."
     )
 
 
@@ -55,6 +57,27 @@ def show_changes(
         raise typer.Exit(1) from exc
     except (OSError, UnicodeError, ValueError) as exc:
         typer.echo(f"Changes unavailable: {type(exc).__name__}", err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(json.dumps(asdict(result)))
+
+
+@app.command("change-describe")
+def change_describe(
+    repository: Path, repository_id: str, commit: str,
+    mainline: Annotated[int | None, typer.Option("--mainline")] = None,
+    limit: int = 1000,
+) -> None:
+    """Describe a pinned commit diff and its provenance."""
+    from mergemultiverse.change import describe_change
+    from mergemultiverse.history import HistoryError
+
+    try:
+        result = describe_change(repository, repository_id, commit, mainline=mainline, limit=limit)
+    except HistoryError as exc:
+        typer.echo(f"Change unavailable: {exc}", err=True)
+        raise typer.Exit(1) from exc
+    except (OSError, UnicodeError, ValueError) as exc:
+        typer.echo(f"Change unavailable: {type(exc).__name__}", err=True)
         raise typer.Exit(1) from exc
     typer.echo(json.dumps(asdict(result)))
 
@@ -217,3 +240,68 @@ def github_commit(owner: str, name: str, sha: str, cache: Path | None = None) ->
         "signature_verified": False,
         "repository_membership_verified": False,
     }))
+
+
+@app.command("universe-build")
+def universe_build(
+    repository: Path, repository_id: str, base: str,
+    change: Annotated[list[str] | None, typer.Option("--change")] = None,
+    reference: str | None = None,
+    mainline: Annotated[list[str] | None, typer.Option("--mainline")] = None,
+    operation_mainline: Annotated[list[str] | None, typer.Option("--operation-mainline")] = None,
+    pack: Annotated[Path | None, typer.Option("--pack")] = None,
+) -> None:
+    """Build a temporary universe by applying ordered commit diffs."""
+    from mergemultiverse.history import HistoryError
+    from mergemultiverse.universe import UniversePlan, construct_universe
+
+    try:
+        selections = []
+        for selection in mainline or ():
+            oid, _, number = selection.partition(":")
+            if number not in {str(index) for index in range(1, 1001)}:
+                raise HistoryError("Use --mainline COMMIT:PARENT_NUMBER.")
+            selections.append((oid, int(number)))
+        indexed = []
+        for selection in operation_mainline or ():
+            position, _, number = selection.partition(":")
+            if (position not in {str(index) for index in range(1, 31)}
+                    or number not in {str(index) for index in range(1, 1001)}):
+                raise HistoryError("Use --operation-mainline OPERATION_INDEX:PARENT_NUMBER.")
+            indexed.append((int(position), int(number)))
+        plan = UniversePlan(repository_id, base, tuple(change or ()), reference, tuple(selections),
+                            tuple(indexed))
+        result = construct_universe(repository, plan, pack_path=pack)
+    except HistoryError as exc:
+        typer.echo(f"Universe unavailable: {exc}", err=True)
+        raise typer.Exit(1) from exc
+    except (OSError, UnicodeError, ValueError) as exc:
+        typer.echo(f"Universe unavailable: {type(exc).__name__}", err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(json.dumps(result.to_portable()))
+    if result.status != "constructed":
+        raise typer.Exit(1)
+
+
+@app.command("universe-build-plan")
+def universe_build_plan(
+    repository: Path, plan_file: Path,
+    pack: Annotated[Path | None, typer.Option("--pack")] = None,
+) -> None:
+    """Build a universe from a bounded v1 JSON plan."""
+    from mergemultiverse.history import HistoryError
+    from mergemultiverse.universe import UniversePlan, construct_universe
+
+    try:
+        with plan_file.open("rb") as stream:
+            plan = UniversePlan.from_json(stream.read(65537))
+        result = construct_universe(repository, plan, pack_path=pack)
+    except HistoryError as exc:
+        typer.echo(f"Universe unavailable: {exc}", err=True)
+        raise typer.Exit(1) from exc
+    except (OSError, UnicodeError, ValueError) as exc:
+        typer.echo(f"Universe unavailable: {type(exc).__name__}", err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(json.dumps(result.to_portable()))
+    if result.status != "constructed":
+        raise typer.Exit(1)

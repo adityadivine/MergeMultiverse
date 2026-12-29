@@ -1,5 +1,6 @@
 import json
 import subprocess
+import threading
 from pathlib import Path
 
 import pytest
@@ -153,10 +154,15 @@ def test_old_git_is_rejected(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
     git(tmp_path, "init")
     actual = history._git
 
-    def fake_git(root: Path, *args: str, object_dir: Path | None = None) -> bytes:
+    def fake_git(
+        root: Path, *args: str, object_dir: Path | None = None,
+        synthetic: bool = False, deadline: float | None = None, stdin_data: bytes | None = None,
+        cancel: threading.Event | None = None,
+    ) -> bytes:
         if args == ("--version",):
             return b"git version 2.35.1\n"
-        return actual(root, *args, object_dir=object_dir)
+        return actual(root, *args, object_dir=object_dir, synthetic=synthetic, deadline=deadline,
+                      stdin_data=stdin_data, cancel=cancel)
 
     monkeypatch.setattr(history, "_git", fake_git)
     with pytest.raises(HistoryError, match="2.36"):
@@ -403,3 +409,123 @@ def test_git_interrupt_reaps_child(tmp_path: Path, monkeypatch: pytest.MonkeyPat
         history._git(tmp_path, "--version")
     assert children[0].returncode is not None
     assert children[0].stdout.closed
+
+
+
+def test_git_subprocess_does_not_inherit_credentials_or_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from mergemultiverse import history
+
+    git(tmp_path, "init")
+    git(tmp_path, "config", "user.name", "Fixture")
+    git(tmp_path, "config", "user.email", "fixture@example.invalid")
+    (tmp_path / "file").write_text("fixture", encoding="utf-8")
+    git(tmp_path, "add", "file")
+    git(tmp_path, "commit", "-m", "fixture")
+    real_popen = history.subprocess.Popen
+    calls: list[tuple[object, dict]] = []
+
+    def tracked_popen(args: object, **kwargs: object) -> object:
+        calls.append((args, kwargs))
+        return real_popen(args, **kwargs)
+
+    monkeypatch.setenv("MERGEMULTIVERSE_GITHUB_TOKEN", "test_secret_value")
+    monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.setattr(history.subprocess, "Popen", tracked_popen)
+    inspect_history(tmp_path)
+    assert calls
+    for args, kwargs in calls:
+        assert args[0] in {"/usr/bin/git", "/bin/git", "/usr/local/bin/git"}
+        assert kwargs["env"]["PATH"] == "/usr/bin:/bin:/usr/local/bin"
+        assert "MERGEMULTIVERSE_GITHUB_TOKEN" not in kwargs["env"]
+
+
+def test_temporary_directory_cannot_overlap_source(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from mergemultiverse import history
+
+    git(tmp_path, "init")
+    monkeypatch.setattr(history, "gettempdir", lambda: str(tmp_path))
+    with pytest.raises(HistoryError, match="outside the source"):
+        inspect_history(tmp_path)
+
+
+def test_expired_git_deadline_does_not_spawn(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from mergemultiverse import history
+
+    def unexpected_spawn(*args: object, **kwargs: object) -> None:
+        pytest.fail("Expired deadline must not spawn Git.")
+
+    monkeypatch.setattr(history.subprocess, "Popen", unexpected_spawn)
+    with pytest.raises(HistoryError, match="deadline exceeded"):
+        history._git(tmp_path, "--version", deadline=history.time.monotonic() - 1)
+
+
+def test_git_wait_uses_remaining_deadline(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from mergemultiverse import history
+
+    original = history.subprocess.Popen
+    timeouts: list[float] = []
+
+    def tracked_spawn(*args, **kwargs):
+        child = original(*args, **kwargs)
+        wait = child.wait
+
+        def tracked_wait(timeout=None):
+            if timeout is not None:
+                timeouts.append(timeout)
+            return wait(timeout=timeout)
+
+        child.wait = tracked_wait
+        return child
+
+    monkeypatch.setattr(history.subprocess, "Popen", tracked_spawn)
+    history._git(tmp_path, "--version", deadline=history.time.monotonic() + 5)
+    assert timeouts and 0 < timeouts[0] <= 5
+    assert timeouts[-1] == 2
+
+
+def test_git_output_limit_is_distinct_from_command_failure(tmp_path: Path) -> None:
+    from mergemultiverse import history
+
+    git(tmp_path, "init")
+    (tmp_path / "large").write_bytes(b"x" * (1024 * 1024 + 8192))
+    oid = git(tmp_path, "hash-object", "-w", "large")
+    with pytest.raises(history.GitOutputLimit):
+        history._git(tmp_path, "cat-file", "blob", oid)
+    with pytest.raises(history.GitTimeout):
+        history._git(tmp_path, "--version", deadline=history.time.monotonic() - 1)
+
+
+def test_cancelled_git_child_is_reaped(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from mergemultiverse import history
+
+    original = history.subprocess.Popen
+    cancelled = threading.Event()
+    children = []
+
+    def start_then_cancel(*args, **kwargs):
+        child = original(*args, **kwargs)
+        children.append(child)
+        cancelled.set()
+        return child
+
+    monkeypatch.setattr(history.subprocess, "Popen", start_then_cancel)
+    with pytest.raises(history.GitCancelled):
+        history._git(tmp_path, "--version", cancel=cancelled)
+    assert children[0].returncode is not None
+    assert children[0].stdout.closed
+
+
+def test_expired_snapshot_deadline(tmp_path: Path) -> None:
+    from mergemultiverse import history
+
+    git(tmp_path, "init")
+    with pytest.raises(HistoryError, match="snapshot inspection limit"):
+        with history._isolated_metadata(tmp_path, deadline=history.time.monotonic() - 1):
+            pytest.fail("Expired snapshot must not yield a repository.")
+
