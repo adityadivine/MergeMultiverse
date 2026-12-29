@@ -32,6 +32,12 @@ def test_real_history_is_bounded_and_preserves_worktree(tmp_path: Path) -> None:
     assert result.head == head
     assert result.truncated and not result.shallow
     assert result.commits[0].parents == (first,)
+    assert result.commits[0].is_merge is False
+    ranged = inspect_history(tmp_path, head, exclude=first)
+    assert ranged.excluded == first
+    assert [commit.oid for commit in ranged.commits] == [head]
+    with pytest.raises(HistoryError, match="pinned exclusion"):
+        inspect_history(tmp_path, head, offset=1, exclude="HEAD")
     assert result.commits[0].committed_at_unix > 0
     assert result.next_offset == 1
     page = inspect_history(tmp_path, head, limit=1, offset=1)
@@ -83,6 +89,7 @@ def test_shallow_history_reports_missing_ancestry(tmp_path: Path) -> None:
     assert result.shallow
     assert not result.truncated
     assert len(result.commits) == 1
+    assert result.commits[0].is_merge is None
     with pytest.raises(HistoryError, match="shallow"):
         inspect_changes(clone, result.head)
 

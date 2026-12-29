@@ -25,12 +25,13 @@ def status() -> None:
 @app.command("history")
 def show_history(
     repository: Path, revision: str = "HEAD", limit: int = 100, offset: int = 0,
+    exclude: str | None = None,
 ) -> None:
     """Inspect bounded committed local history as JSON."""
     from mergemultiverse.history import HistoryError, inspect_history
 
     try:
-        result = inspect_history(repository, revision, limit, offset)
+        result = inspect_history(repository, revision, limit, offset, exclude)
     except HistoryError as exc:
         typer.echo(f"History unavailable: {exc}", err=True)
         raise typer.Exit(1) from exc
