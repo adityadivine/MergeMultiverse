@@ -116,3 +116,55 @@ def test_corrupted_commit_cache_refetches(
         assert result.data == raw
         assert not result.from_cache
         assert cache.get("commit", oid) == raw
+
+
+def test_commit_cli_cache_and_metadata(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import json
+
+    from typer.testing import CliRunner
+
+    from mergemultiverse.cli import app
+
+    raw = b"private commit message"
+    oid = object_id("commit", raw)
+    calls: list[str] = []
+
+    def fetch(owner: str, repository: str, sha: str) -> bytes:
+        assert (owner, repository, sha) == ("owner", "repo", oid)
+        calls.append(sha)
+        return raw
+
+    monkeypatch.setattr(acquisition, "public_verified_commit", fetch)
+    args = ["github-commit", "owner", "repo", oid,
+            "--cache", str(tmp_path / "objects.sqlite3")]
+    runner = CliRunner()
+    for cached in (False, True):
+        output = runner.invoke(app, args)
+        assert output.exit_code == 0, output.output
+        assert "private commit message" not in output.output
+        data = json.loads(output.output)
+        assert data["oid"] == oid
+        assert data["object_bytes"] == len(raw)
+        assert data["from_cache"] is cached
+        assert data["object_identity_verified"] is True
+        assert data["signature_verified"] is False
+        assert data["repository_membership_verified"] is False
+    assert calls == [oid]
+
+
+def test_commit_cli_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+    from typer.testing import CliRunner
+
+    from mergemultiverse.cli import app
+    from mergemultiverse.github import GitHubError
+
+    def fetch(owner: str, repository: str, sha: str) -> bytes:
+        raise GitHubError("Exact commit reconstruction unavailable.")
+
+    monkeypatch.setattr(acquisition, "public_verified_commit", fetch)
+    output = CliRunner().invoke(app, ["github-commit", "owner", "repo", "a" * 40])
+    assert output.exit_code == 1
+    assert "Exact commit reconstruction unavailable." in output.output
+    assert "object_identity_verified" not in output.output
