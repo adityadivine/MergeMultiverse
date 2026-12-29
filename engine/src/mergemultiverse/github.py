@@ -641,3 +641,36 @@ def verify_raw_commit(sha: str, raw: bytes) -> bytes:
     if hashlib.sha1(header + raw, usedforsecurity=False).hexdigest() != sha:
         raise GitHubError("Git commit object hash mismatch.")
     return raw
+
+
+def public_verified_signed_commit(owner: str, name: str, sha: str) -> bytes:
+    """Reconstruct supported signed commits; reject unverifiable representations.
+
+    GitHub exposes a signed payload and signature for some commits, not a
+    general raw-object endpoint. Object identity is not signature validation.
+    """
+    _validate_names(owner, name)
+    if not re.fullmatch(r"[a-f0-9]{40}", sha):
+        raise GitHubError("Select a full lowercase SHA-1 commit ID.")
+    data, _ = _decode_envelope(
+        _fetch({"operation": "commit", "owner": owner, "name": name, "sha": sha})
+    )
+    try:
+        obj = json.loads(data)
+        if not isinstance(obj, dict) or obj.get("sha") != sha:
+            raise ValueError("Commit identity mismatch")
+        verification = obj.get("verification")
+        if not isinstance(verification, dict):
+            raise ValueError("Missing verification payload")
+        payload = verification.get("payload")
+        signature = verification.get("signature")
+        if not isinstance(payload, str) or not isinstance(signature, str):
+            raise ValueError("Missing signed representation")
+        headers, separator, message = payload.partition("\n\n")
+        if not separator or not headers.startswith("tree ") or not signature:
+            raise ValueError("Unsupported signed representation")
+        folded = "\n ".join(signature.rstrip("\n").split("\n"))
+        raw = (headers + "\ngpgsig " + folded + "\n\n" + message).encode("utf-8")
+    except (ValueError, TypeError, UnicodeError, RecursionError) as exc:
+        raise GitHubError("Raw commit representation unavailable.") from exc
+    return verify_raw_commit(sha, raw)
