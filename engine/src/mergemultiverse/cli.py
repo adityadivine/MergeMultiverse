@@ -169,3 +169,16 @@ def github_snapshot(owner: str, name: str, tree_sha: str) -> None:
         "gitlinks_acquired": False,
         "commit_ancestry_acquired": False,
     }))
+
+
+@app.command("github-ancestry")
+def github_ancestry(owner: str, name: str, sha: str) -> None:
+    """Inspect bounded remote ancestry metadata and unresolved parent IDs."""
+    from mergemultiverse.github import GitHubError, acquire_remote_ancestry
+
+    try:
+        ancestry = acquire_remote_ancestry(owner, name, sha)
+    except GitHubError as exc:
+        typer.echo(f"GitHub ancestry unavailable: {exc}", err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(json.dumps({**asdict(ancestry), "raw_commit_objects_verified": False}))
