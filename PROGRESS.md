@@ -221,3 +221,8 @@ passed Ruff and mypy but pytest reported 109 passed, 2 skipped, and one
 failure: the old-Git test double did not accept the new deadline argument.
 The test double now forwards the full Git helper interface; this fix awaits CI.
 
+
+M03 head a73c7bf: Planning 52462139738 passed; Foundation 52462139931
+web and engine jobs passed. Engine pytest: 110 passed, 2 skipped; network-disabled
+regression: 111 passed, 1 skipped. Live anonymous snapshot step completed successfully.
+These results do not establish completion of outstanding M03 acceptance work.
