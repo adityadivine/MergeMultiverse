@@ -128,3 +128,16 @@ def test_merge_changes_are_rejected_without_guessing_a_mainline(tmp_path: Path) 
         assert construct_universe(tmp_path, selected).tree == expected
     invalid = UniversePlan(REPOSITORY_ID, first, (merge,), merge, ((merge, 3),))
     assert construct_universe(tmp_path, invalid).status == "unsupported"
+
+
+@pytest.mark.parametrize("parent", [True, False, 1.0, "1", None])
+def test_mainline_rejects_non_integer_parent(parent) -> None:
+    oid = "a" * 40
+    with pytest.raises(HistoryError, match="valid mainline"):
+        UniversePlan(REPOSITORY_ID, oid, (oid,), mainlines=((oid, parent),))
+
+
+def test_repeated_merge_selection_is_not_ambiguous() -> None:
+    oid = "a" * 40
+    with pytest.raises(HistoryError, match="operation-specific"):
+        UniversePlan(REPOSITORY_ID, oid, (oid, oid), mainlines=((oid, 1),))
