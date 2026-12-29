@@ -85,7 +85,7 @@ def _oid(raw: bytes) -> str:
 
 
 def construct_universe(repository: Path, plan: UniversePlan) -> UniverseResult:
-    """Apply single-parent commit diffs to a private index without a checkout.
+    """Apply root, single-parent or selected merge-parent diffs to a private index.
 
     This preview is not a Git cherry-pick or a merge reconstruction. It does not
     execute repository code. Merge commits require an explicit parent.
@@ -132,16 +132,20 @@ def construct_universe(repository: Path, plan: UniversePlan) -> UniverseResult:
             if not parents or any(not re.fullmatch(r"[a-f0-9]{40}", oid) for oid in parents):
                 raise HistoryError("Invalid or unavailable change commit.")
             parent = mainlines.get(change)
-            if len(parents) == 2 and parent is None:
-                parent = 1
-            elif len(parents) <= 2 or parent is None or parent >= len(parents):
+            if len(parents) == 1 and parent is None:
+                diff_base = ("--root", parents[0])
+            elif len(parents) == 2 and parent is None:
+                diff_base = (parents[1], parents[0])
+            elif len(parents) > 2 and parent is not None and parent < len(parents):
+                diff_base = (parents[parent], parents[0])
+            else:
                 return UniverseResult(
                     plan.identity, plan, "unsupported", None, None, index,
-                    "Root changes are unsupported. Merges require a valid explicit mainline.",
+                    "Merges require a valid explicit mainline; other changes must not specify one.",
                     version, incomplete_quality,
                 )
             patch = _git(shadow, "diff-tree", "--binary", "--full-index", "--no-renames",
-                         "--no-ext-diff", "--no-textconv", "-r", "-p", parents[parent], parents[0],
+                         "--no-ext-diff", "--no-textconv", "-r", "-p", "--no-commit-id", *diff_base,
                          object_dir=objects)
             if patch:
                 patch_file = shadow / "universe.patch"
