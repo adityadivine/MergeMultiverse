@@ -39,7 +39,11 @@ class History:
 
 def _git(
     root: Path, *args: str, object_dir: Path | None = None, synthetic: bool = False,
+    deadline: float | None = None,
 ) -> bytes:
+    timeout = 10.0 if deadline is None else min(10.0, deadline - time.monotonic())
+    if timeout <= 0:
+        raise HistoryError("Git operation deadline exceeded.")
     # Never inherit repository-controlled PATH entries, credentials, or Git variables.
     executable = next((path for path in ("/usr/bin/git", "/bin/git", "/usr/local/bin/git")
                        if Path(path).is_file()), None)
@@ -84,7 +88,7 @@ def _git(
     reader = threading.Thread(target=collect, daemon=True)
     reader.start()
     try:
-        code = process.wait(timeout=10)
+        code = process.wait(timeout=timeout)
     except subprocess.TimeoutExpired as exc:
         raise HistoryError("Git inspection timed out.") from exc
     finally:
