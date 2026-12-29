@@ -132,7 +132,7 @@ def construct_universe(repository: Path, plan: UniversePlan) -> UniverseResult:
             synthetic: bool = False) -> bytes:
         return _git(root, *args, object_dir=object_dir, synthetic=synthetic, deadline=deadline)
 
-    with _isolated_metadata(root) as (shadow, objects):
+    with _isolated_metadata(root, deadline=deadline) as (shadow, objects):
         version = run(shadow, "--version").decode("ascii", errors="replace").strip()
         match = re.match(r"git version (\d+)\.(\d+)", version)
         if match is None or tuple(map(int, match.groups())) < (2, 36):
