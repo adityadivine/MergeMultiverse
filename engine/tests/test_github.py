@@ -1,4 +1,5 @@
 import base64
+import hashlib
 import io
 import json
 import os
@@ -494,3 +495,28 @@ def test_remote_tree_inventory_rejects_unsafe_paths(monkeypatch: pytest.MonkeyPa
     payload["tree"].append(entry)
     with pytest.raises(github.GitHubError, match="invalid tree"):
         github.public_tree("owner", "repo", sha)
+
+
+def test_verified_blob_rejects_corruption(monkeypatch: pytest.MonkeyPatch) -> None:
+    blob = b"hello\n"
+    sha = hashlib.sha1(b"blob 6\0" + blob, usedforsecurity=False).hexdigest()
+    payload = {"sha": sha, "size": 6, "encoding": "base64",
+               "content": base64.b64encode(blob).decode() + "\n"}
+
+    def fetch(request: dict, token: str | None = None) -> bytes:
+        assert token is None and request["operation"] == "blob"
+        assert request["sha"] == sha
+        return envelope(payload)
+
+    monkeypatch.setattr(github, "_fetch", fetch)
+    assert github.public_verified_blob("owner", "repo", sha) == blob
+    for changes in ({"size": 7}, {"size": 1048577}, {"size": True},
+                    {"encoding": "utf8"}, {"content": "!!!!"},
+                    {"content": base64.b64encode(b"world\n").decode()},
+                    {"sha": "a" * 40}):
+        original = payload.copy()
+        payload.update(changes)
+        with pytest.raises(github.GitHubError, match="invalid or oversized blob"):
+            github.public_verified_blob("owner", "repo", sha)
+        payload.clear()
+        payload.update(original)
