@@ -30,3 +30,8 @@ jobs:
       - run: uv run --locked ruff check .
       - run: uv run --locked mypy src
       - run: uv run --locked pytest
+      - name: Live anonymous GitHub snapshot verification
+        env:
+          MM_LIVE_GITHUB_TEST: "1"
+        run: uv run --locked pytest -q tests/test_github.py -k live_public_snapshot_integrity
+        timeout-minutes: 3
