@@ -106,6 +106,7 @@ class UniverseResult:
     reference_quality: str = "UNAVAILABLE_REFERENCE"
     objects_persisted: bool = False
     conflicts: tuple[ConflictEntry, ...] = ()
+    failure_kind: str | None = None
 
 
 def _oid(raw: bytes) -> str:
@@ -157,6 +158,7 @@ def construct_universe(repository: Path, plan: UniversePlan) -> UniverseResult:
                 return UniverseResult(
                     plan.identity, plan, "failed", None, None, index,
                     "Construction time budget exceeded.", version, incomplete_quality,
+                    failure_kind="budget_exceeded",
                 )
             parents = _git(shadow, "rev-list", "--parents", "--max-count=1", change,
                            object_dir=objects).decode("ascii").split()
@@ -174,6 +176,7 @@ def construct_universe(repository: Path, plan: UniversePlan) -> UniverseResult:
                     plan.identity, plan, "unsupported", None, None, index,
                     "Merges require a valid explicit mainline; other changes must not specify one.",
                     version, incomplete_quality,
+                    failure_kind="unsupported_operation",
                 )
             patch = _git(shadow, "diff-tree", "--binary", "--full-index", "--no-renames",
                          "--no-ext-diff", "--no-textconv", "-r", "-p", "--no-commit-id", *diff_base,
@@ -192,6 +195,7 @@ def construct_universe(repository: Path, plan: UniversePlan) -> UniverseResult:
                         plan.identity, plan, status, None, None, index,
                         "Commit diff could not be applied.", version, incomplete_quality,
                         conflicts=conflicts,
+                        failure_kind="index_conflict" if conflicts else "apply_failure_unknown",
                     )
             tree = _oid(_git(shadow, "write-tree", object_dir=objects))
             current = _oid(_git(shadow, "commit-tree", tree, "-p", current, "-m",
