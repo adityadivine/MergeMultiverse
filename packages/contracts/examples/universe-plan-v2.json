@@ -1,0 +1,11 @@
+{
+  "version": "2",
+  "repository_id": "f6e2e1c4-93ba-4591-81ca-35c5594beabd",
+  "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "reference": null,
+  "policy": "git-apply-cached-3way-v1",
+  "operations": [
+    {"kind": "apply_commit_diff", "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},
+    {"kind": "apply_patch", "patch_base64": "ZGlmZiAtLWdpdCBhL25ldy50eHQgYi9uZXcudHh0Cm5ldyBmaWxlIG1vZGUgMTAwNjQ0Ci0tLSAvZGV2L251bGwKKysrIGIvbmV3LnR4dApAQCAtMCwwICsxIEBACitleGFtcGxlCg=="}
+  ]
+}

@@ -380,3 +380,66 @@ are not globally atomic; do not use with untrusted or concurrently modified
 repositories or untrusted pack-parent directories. A hard aggregate replay
 disk quota and comprehensive hostile-repository audit remain release work.
 The result is evidence of tree construction, not build or runtime behavior.
+
+## M03 full change-semantics follow-up
+
+PR #4 was squash-merged at `4b42601` after head d765217 passed Foundation
+52469851597 and Planning 52469851582. The earlier acceptance review covered
+the commit-diff milestone gate, not every change type in the product
+specification. The maintainer requested that the remaining M03 work be done
+first. This follow-up is based on main in `feat/m03-change-semantics` and must
+not rewrite the existing squash commit. M04 PR #5 remains draft and stacked.
+
+Added v2 plans combining pinned commit diffs and explicitly supplied patch
+bytes. Plans are limited to 65,536 bytes, patches to 32,768 bytes, and include
+canonical base64 in the plan identity. The CLI imports v1 or v2 plans. Git
+fixtures exercise mixed replay, deterministic identities, invalid inputs and
+path-escaping patches. This does not establish PR provenance, implement actual
+merge reconstruction or revert semantics, or make hostile input safe.
+
+The initial isolated snapshot stopped at Ruff for two long lines; corrected
+before rerunning. Offline Ruff, mypy and pytest then passed (128 passed,
+1 skipped) on Python 3.13 Bookworm image digest
+`sha256:13fd93ea124518ab0c504b2eabd13e11d22706a958c82c0091b0399f22c2f82f`,
+with the prior source-free preflight, no network, nonroot, read-only root and
+input, all capabilities dropped, no-new-privileges, seccomp, 1 GiB memory,
+two CPUs and 128 processes. Manifest
+`1f6127d1c01950d7575465d76896202e1bb86ad74d375aae0bf994dfdae979ea`,
+runner `84e8365373b0b05eebf0f7a9d0140e1b199123b8b7ad56ffd03e0c76509b6dae`.
+Hosted CI and the TypeScript v2 schema check remain pending. M03 full
+change-semantics work is not yet complete.
+
+Head 42893a2 passed Foundation 52472461473 and Planning 52472461504.
+Added a distinct user-supplied pull-request patch operation with bounded,
+caller-asserted GitHub owner/repository/PR number and base/head object IDs.
+The provenance is not verified online and is included in the plan identity;
+replay uses the same isolated patch policy. Offline Ruff, mypy and pytest passed
+(128 passed, 1 skipped) under the same image and limits; manifest
+`be60f8c8b75792d3d3b912d8a31a012dc114b89bb1f670c0355165bca579282a`,
+runner `5ac26e0c4fc7991034b93fd15c95123ebeed60f55bf34cd3cc159604db25eaeb`.
+Hosted verification of this batch remains pending. Actual merge reconstruction,
+additional change types and full hostile-input review remain incomplete.
+
+Added ordered commit-series operations and distinct user-asserted squashed PR
+patch semantics. The first isolated test attempt stopped at two Ruff E501
+findings; both lines were corrected. No tests or type checks ran for this batch
+in that attempt. Snapshot manifest
+`f774f41c2893c75e0d125d24a5a7f94b21cd2c270684c571b845a4965cbe77d6`,
+runner `130f8c767c6d0ed4ca07323a1d8f00a20440c1d7f18ed5e1191a0e56df8437ab`.
+The corrected changes require verification; M03 remains incomplete.
+
+Head feb751c passed hosted Foundation 53315816429 and Planning 53315816428,
+including the corrected ordered-series and squashed-patch tests. Added a real
+Git conflict fixture to check series operation indexing, partial reference
+quality and preservation of a dirty source. Verification of that fixture is
+pending. Actual merge reconstruction and the remaining change types are open.
+
+Head 94f5e7f passed Foundation 53316118487 and Planning 53316118105. Added a
+checkout-free three-way merge operation with two synthetic commit parents and
+conflict reporting. Real Git fixtures cover clean and conflicted merges.
+Verification of the new operation is pending.
+
+Head 1c5a4dd passed Planning 53316529206 and the engine and web jobs in
+Foundation 53316529216. Added explicit inverse commit-diff replay with a real
+Git fixture that checks the reference tree and distinct synthetic history.
+Verification of this addition is pending.

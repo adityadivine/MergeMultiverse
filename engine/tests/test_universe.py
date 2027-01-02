@@ -9,7 +9,18 @@ from typer.testing import CliRunner
 
 from mergemultiverse.cli import app
 from mergemultiverse.history import HistoryError
-from mergemultiverse.universe import UniversePlan, construct_universe
+from mergemultiverse.universe import (
+    ApplyCommitDiff,
+    ApplyCommitSeries,
+    ApplyPatch,
+    MergeCommit,
+    PullRequestSource,
+    RevertCommitDiff,
+    UniversePlan,
+    UniversePlanV2,
+    construct_universe,
+    load_universe_plan,
+)
 
 REPOSITORY_ID = "f6e2e1c4-93ba-4591-81ca-35c5594beabd"
 
@@ -345,6 +356,137 @@ def test_replay_ignores_source_git_hooks_and_configuration(tmp_path: Path) -> No
     assert not sentinel.exists()
     assert (tmp_path / ".git" / "config").read_bytes() == config
     assert (tmp_path / "base.txt").read_text(encoding="utf-8") == "dirty\n"
+
+
+def test_supplied_patch_and_commit_diff_replay_in_one_plan(tmp_path: Path) -> None:
+    base = init(tmp_path)
+    git(tmp_path, "checkout", "-b", "commit-change")
+    (tmp_path / "commit.txt").write_text("commit\n", encoding="utf-8")
+    git(tmp_path, "add", "commit.txt")
+    git(tmp_path, "commit", "-m", "commit")
+    change = git(tmp_path, "rev-parse", "HEAD")
+    git(tmp_path, "checkout", "-b", "patch-change", base)
+    (tmp_path / "patch.txt").write_text("patch\n", encoding="utf-8")
+    git(tmp_path, "add", "patch.txt")
+    git(tmp_path, "commit", "-m", "patch")
+    patch_commit = git(tmp_path, "rev-parse", "HEAD")
+    patch = subprocess.check_output([
+        "git", "-C", str(tmp_path), "diff-tree", "--binary", "--full-index", "--no-renames",
+        "--no-ext-diff", "--no-textconv", "-r", "-p", "--no-commit-id", base, patch_commit,
+    ])
+    git(tmp_path, "checkout", "commit-change")
+    git(tmp_path, "cherry-pick", patch_commit)
+    reference = git(tmp_path, "rev-parse", "HEAD")
+    expected_tree = git(tmp_path, "rev-parse", "HEAD^{tree}")
+    (tmp_path / "base.txt").write_text("dirty\n", encoding="utf-8")
+    before = git(tmp_path, "status", "--porcelain")
+    plan = UniversePlanV2(REPOSITORY_ID, base, (ApplyCommitDiff(change), ApplyPatch(patch)),
+                          reference)
+    assert load_universe_plan(plan.canonical_bytes()) == plan
+    result = construct_universe(tmp_path, plan)
+    assert result.status == "constructed" and result.tree == expected_tree
+    assert result.reference_quality == "EXACT_TREE_MATCH"
+    assert construct_universe(tmp_path, plan) == result
+    source = PullRequestSource("example", "repository", 42, base, patch_commit)
+    pr_plan = UniversePlanV2(REPOSITORY_ID, base,
+                             (ApplyCommitDiff(change), ApplyPatch(patch, source)), reference)
+    assert load_universe_plan(pr_plan.canonical_bytes()) == pr_plan
+    assert pr_plan.identity != plan.identity
+    assert construct_universe(tmp_path, pr_plan).tree == expected_tree
+    assert json.loads(pr_plan.canonical_bytes())["operations"][1]["pull_request"][
+        "verification"] == "user_asserted"
+    squashed = UniversePlanV2(REPOSITORY_ID, base,
+                              (ApplyCommitDiff(change), ApplyPatch(patch, source, squashed=True)),
+                              reference)
+    assert load_universe_plan(squashed.canonical_bytes()) == squashed
+    assert squashed.identity != pr_plan.identity
+    assert construct_universe(tmp_path, squashed).tree == expected_tree
+    series = UniversePlanV2(REPOSITORY_ID, base, (ApplyCommitSeries((
+        ApplyCommitDiff(change), ApplyCommitDiff(patch_commit),
+    )),), reference)
+    assert load_universe_plan(series.canonical_bytes()) == series
+    series_result = construct_universe(tmp_path, series)
+    assert series_result.status == "constructed" and series_result.tree == expected_tree
+    assert series_result.reference_quality == "EXACT_TREE_MATCH"
+    merge_plan = UniversePlanV2(REPOSITORY_ID, change, (MergeCommit(patch_commit),), reference)
+    assert load_universe_plan(merge_plan.canonical_bytes()) == merge_plan
+    merged = construct_universe(tmp_path, merge_plan)
+    assert merged.status == "constructed" and merged.tree == expected_tree
+    assert merged == construct_universe(tmp_path, merge_plan)
+    revert_plan = UniversePlanV2(REPOSITORY_ID, reference, (RevertCommitDiff(patch_commit),),
+                                 change)
+    assert load_universe_plan(revert_plan.canonical_bytes()) == revert_plan
+    reverted = construct_universe(tmp_path, revert_plan)
+    assert reverted.status == "constructed" and reverted.reference_quality == "EXACT_TREE_MATCH"
+    assert reverted.commit != change
+    plan_file = tmp_path / "plan.json"
+    plan_file.write_bytes(plan.canonical_bytes())
+    cli = CliRunner().invoke(app, ["universe-build-plan", str(tmp_path), str(plan_file)])
+    assert cli.exit_code == 0, cli.output
+    assert json.loads(cli.output)["plan_id"] == plan.identity
+    assert json.loads(cli.output)["tree"] == expected_tree
+    plan_file.unlink()
+    assert git(tmp_path, "status", "--porcelain") == before
+    assert (tmp_path / "base.txt").read_text(encoding="utf-8") == "dirty\n"
+
+
+def test_supplied_patch_validation_and_path_escape(tmp_path: Path) -> None:
+    base = init(tmp_path)
+    patch = (b"diff --git a/../escape b/../escape\nnew file mode 100644\n"
+             b"--- /dev/null\n+++ b/../escape\n@@ -0,0 +1 @@\n+escape\n")
+    plan = UniversePlanV2(REPOSITORY_ID, base, (ApplyPatch(patch),))
+    result = construct_universe(tmp_path, plan)
+    assert result.status == "failed" and result.failure_kind == "apply_failure_unknown"
+    assert not (tmp_path.parent / "escape").exists()
+    altered = UniversePlanV2(REPOSITORY_ID, base, (ApplyPatch(patch + b"\n"),))
+    assert altered.identity != plan.identity
+    with pytest.raises(HistoryError, match="Patch size"):
+        UniversePlanV2(REPOSITORY_ID, base, (ApplyPatch(b"x" * 32769),))
+    invalid = plan.canonical_bytes().replace(b'"patch_base64":"', b'"patch_base64":"!')
+    with pytest.raises(HistoryError, match="encoding"):
+        load_universe_plan(invalid)
+    with pytest.raises(HistoryError, match="Duplicate"):
+        load_universe_plan(plan.canonical_bytes().replace(b'"version":"2"',
+                                                         b'"version":"2","version":"2"'))
+    with pytest.raises(HistoryError, match="provenance"):
+        PullRequestSource("bad/owner", "repository", 1, base, base)
+    with pytest.raises(HistoryError, match="provenance"):
+        PullRequestSource("owner", "repository", True, base, base)
+    with pytest.raises(HistoryError, match="must not be empty"):
+        UniversePlanV2(REPOSITORY_ID, base, (ApplyCommitSeries(()),))
+    with pytest.raises(HistoryError, match="at most 30"):
+        UniversePlanV2(REPOSITORY_ID, base,
+                       (ApplyCommitSeries((ApplyCommitDiff(base),) * 31),))
+    with pytest.raises(HistoryError, match="requires pull request provenance"):
+        UniversePlanV2(REPOSITORY_ID, base, (ApplyPatch(patch, squashed=True),))
+
+
+def test_series_conflict_reports_enclosing_operation_without_partial_tree(tmp_path: Path) -> None:
+    base = init(tmp_path)
+    git(tmp_path, "checkout", "-b", "first")
+    (tmp_path / "base.txt").write_text("first\n", encoding="utf-8")
+    git(tmp_path, "commit", "-am", "first")
+    first = git(tmp_path, "rev-parse", "HEAD")
+    git(tmp_path, "checkout", "-b", "second", base)
+    (tmp_path / "base.txt").write_text("second\n", encoding="utf-8")
+    git(tmp_path, "commit", "-am", "second")
+    second = git(tmp_path, "rev-parse", "HEAD")
+    (tmp_path / "base.txt").write_text("uncommitted\n", encoding="utf-8")
+    before = git(tmp_path, "status", "--porcelain")
+    plan = UniversePlanV2(REPOSITORY_ID, base, (
+        ApplyCommitSeries((ApplyCommitDiff(first), ApplyCommitDiff(second))),
+    ), reference=second)
+    result = construct_universe(tmp_path, plan)
+    assert result.status == "conflict" and result.failed_operation == 0
+    assert result.failure_kind == "index_conflict" and result.tree is None and result.commit is None
+    assert result.reference_quality == "PARTIAL_REFERENCE"
+    assert {entry.stage for entry in result.conflicts} == {1, 2, 3}
+    merge_plan = UniversePlanV2(REPOSITORY_ID, first, (MergeCommit(second),))
+    merged = construct_universe(tmp_path, merge_plan)
+    assert merged.status == "conflict" and merged.failure_kind == "merge_conflict"
+    assert {entry.stage for entry in merged.conflicts} == {1, 2, 3}
+    assert git(tmp_path, "status", "--porcelain") == before
+    assert (tmp_path / "base.txt").read_text(encoding="utf-8") == "uncommitted\n"
 
 
 def test_conflict_index_parser_rejects_malformed_entries() -> None:
