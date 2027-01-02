@@ -75,3 +75,8 @@ PR patch. Each series member is applied as a separate synthetic commit; the
 failure index identifies the enclosing operation. A squashed patch is applied
 once and does not prove that a historical GitHub squash took place. The total
 number of expanded commit and patch steps is limited to 30.
+
+A `merge_commit` operation merges the current synthetic commit and the pinned
+incoming commit with Git's three-way merge. Success creates a synthetic commit
+with both parents. Conflicts return `merge_conflict` with available stage entries
+and no result tree. Historical manual resolutions require separate evidence.

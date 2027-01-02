@@ -433,3 +433,8 @@ including the corrected ordered-series and squashed-patch tests. Added a real
 Git conflict fixture to check series operation indexing, partial reference
 quality and preservation of a dirty source. Verification of that fixture is
 pending. Actual merge reconstruction and the remaining change types are open.
+
+Head 94f5e7f passed Foundation 53316118487 and Planning 53316118105. Added a
+checkout-free three-way merge operation with two synthetic commit parents and
+conflict reporting. Real Git fixtures cover clean and conflicted merges.
+Verification of the new operation is pending.

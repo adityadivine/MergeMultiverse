@@ -28,7 +28,7 @@
         }
       }
     },
-    "failure_kind": {"enum": [null, "index_conflict", "unsupported_operation", "budget_exceeded", "git_timeout", "git_output_limit", "apply_failure_unknown", "cancelled"]}
+    "failure_kind": {"enum": [null, "index_conflict", "merge_conflict", "unsupported_operation", "budget_exceeded", "git_timeout", "git_output_limit", "apply_failure_unknown", "cancelled"]}
   },
   "allOf": [
     {
@@ -38,7 +38,7 @@
     },
     {
       "if": {"properties": {"status": {"const": "conflict"}}, "required": ["status"]},
-      "then": {"properties": {"conflicts": {"type": "array", "minItems": 1}, "failure_kind": {"const": "index_conflict"}}},
+      "then": {"properties": {"failure_kind": {"enum": ["index_conflict", "merge_conflict"]}}},
       "else": {"properties": {"conflicts": {"type": "array", "maxItems": 0}}}
     }
   ],

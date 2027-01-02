@@ -13,6 +13,7 @@ from mergemultiverse.universe import (
     ApplyCommitDiff,
     ApplyCommitSeries,
     ApplyPatch,
+    MergeCommit,
     PullRequestSource,
     UniversePlan,
     UniversePlanV2,
@@ -406,6 +407,11 @@ def test_supplied_patch_and_commit_diff_replay_in_one_plan(tmp_path: Path) -> No
     series_result = construct_universe(tmp_path, series)
     assert series_result.status == "constructed" and series_result.tree == expected_tree
     assert series_result.reference_quality == "EXACT_TREE_MATCH"
+    merge_plan = UniversePlanV2(REPOSITORY_ID, change, (MergeCommit(patch_commit),), reference)
+    assert load_universe_plan(merge_plan.canonical_bytes()) == merge_plan
+    merged = construct_universe(tmp_path, merge_plan)
+    assert merged.status == "constructed" and merged.tree == expected_tree
+    assert merged == construct_universe(tmp_path, merge_plan)
     plan_file = tmp_path / "plan.json"
     plan_file.write_bytes(plan.canonical_bytes())
     cli = CliRunner().invoke(app, ["universe-build-plan", str(tmp_path), str(plan_file)])
@@ -468,6 +474,10 @@ def test_series_conflict_reports_enclosing_operation_without_partial_tree(tmp_pa
     assert result.failure_kind == "index_conflict" and result.tree is None and result.commit is None
     assert result.reference_quality == "PARTIAL_REFERENCE"
     assert {entry.stage for entry in result.conflicts} == {1, 2, 3}
+    merge_plan = UniversePlanV2(REPOSITORY_ID, first, (MergeCommit(second),))
+    merged = construct_universe(tmp_path, merge_plan)
+    assert merged.status == "conflict" and merged.failure_kind == "merge_conflict"
+    assert {entry.stage for entry in merged.conflicts} == {1, 2, 3}
     assert git(tmp_path, "status", "--porcelain") == before
     assert (tmp_path / "base.txt").read_text(encoding="utf-8") == "uncommitted\n"
 

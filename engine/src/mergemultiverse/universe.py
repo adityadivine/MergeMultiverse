@@ -41,6 +41,14 @@ class ApplyCommitSeries:
 
 
 @dataclass(frozen=True)
+class MergeCommit:
+    """Merge a pinned commit into the current synthetic history."""
+
+    commit: str
+    kind: str = field(default="merge_commit", init=False)
+
+
+@dataclass(frozen=True)
 class UniversePlan:
     repository_id: str
     base: str
@@ -198,7 +206,7 @@ class UniversePlanV2:
 
     repository_id: str
     base: str
-    operations: tuple[ApplyCommitDiff | ApplyCommitSeries | ApplyPatch, ...]
+    operations: tuple[ApplyCommitDiff | ApplyCommitSeries | ApplyPatch | MergeCommit, ...]
     reference: str | None = None
     version: str = field(default="2", init=False)
     policy: str = field(default="git-apply-cached-3way-v1", init=False)
@@ -230,6 +238,8 @@ class UniversePlanV2:
                     UniversePlan(self.repository_id, self.base, (commit.commit,), self.reference,
                                  operation_mainlines=((1, commit.mainline),)
                                  if commit.mainline is not None else ())
+            elif isinstance(operation, MergeCommit):
+                UniversePlan(self.repository_id, self.base, (operation.commit,))
             elif isinstance(operation, ApplyPatch):
                 if (not isinstance(operation.content, bytes)
                         or not 1 <= len(operation.content) <= 32768):
@@ -254,6 +264,8 @@ class UniversePlanV2:
                 item: dict[str, object] = {"kind": op.kind, "commit": op.commit}
                 if op.mainline is not None:
                     item["mainline"] = op.mainline
+            elif isinstance(op, MergeCommit):
+                item = {"kind": op.kind, "commit": op.commit}
             elif isinstance(op, ApplyCommitSeries):
                 item = {"kind": op.kind,
                         "commits": [{"commit": commit.commit,
@@ -305,7 +317,7 @@ class UniversePlanV2:
                 or (reference is not None and not isinstance(reference, str))
                 or not isinstance(raw, list) or len(raw) > 30):
             raise HistoryError("Invalid universe plan values.")
-        operations: list[ApplyCommitDiff | ApplyCommitSeries | ApplyPatch] = []
+        operations: list[ApplyCommitDiff | ApplyCommitSeries | ApplyPatch | MergeCommit] = []
         for item in raw:
             if not isinstance(item, dict):
                 raise HistoryError("Invalid universe plan operation.")
@@ -316,6 +328,9 @@ class UniversePlanV2:
                 if "mainline" in item and (type(parent) is not int or not 1 <= parent <= 1000):
                     raise HistoryError("Invalid universe plan mainline.")
                 operations.append(ApplyCommitDiff(item["commit"], parent))
+            elif (item.get("kind") == "merge_commit" and set(item) == {"kind", "commit"}
+                    and isinstance(item.get("commit"), str)):
+                operations.append(MergeCommit(item["commit"]))
             elif (item.get("kind") == "apply_commit_series"
                     and set(item) == {"kind", "commits"} and isinstance(item.get("commits"), list)):
                 commits = []
@@ -450,8 +465,8 @@ def construct_universe(
 ) -> UniverseResult:
     """Apply root, single-parent or selected merge-parent diffs to a private index.
 
-    This preview is not a Git cherry-pick or a merge reconstruction. It does not
-    execute repository code. Merge commits require an explicit parent.
+    V2 plans may also merge two pinned histories without a checkout.
+    Commit-diff replay of a merge commit requires an explicit parent.
     Shallow repositories fail closed.
     """
     try:
@@ -506,7 +521,7 @@ def _construct_universe(
                               else "UNAVAILABLE_REFERENCE")
         run(shadow, "read-tree", base, object_dir=objects)
         current = base
-        steps: list[tuple[int, ApplyCommitDiff | ApplyPatch]] = []
+        steps: list[tuple[int, ApplyCommitDiff | ApplyPatch | MergeCommit]] = []
         for index, item in enumerate(plan.operations):
             if isinstance(item, ApplyCommitSeries):
                 steps.extend((index, commit) for commit in item.commits)
@@ -519,6 +534,32 @@ def _construct_universe(
                     "Construction time budget exceeded.", version, incomplete_quality,
                     failure_kind="budget_exceeded",
                 )
+            if isinstance(operation, MergeCommit):
+                incoming = _oid(run(shadow, "rev-parse", "--verify", "--end-of-options",
+                                    f"{operation.commit}^{{commit}}", object_dir=objects))
+                if incoming != operation.commit or incoming == current:
+                    raise HistoryError("Select a distinct pinned merge commit.")
+                raw = run(shadow, "merge-tree", "--write-tree", "--stdin", "-z", "--no-messages",
+                          stdin_data=f"{current} {incoming}\n".encode("ascii"),
+                          object_dir=objects)
+                status, _, payload = raw.partition(b"\0")
+                oid, _, entries = payload.partition(b"\0")
+                if not raw.endswith(b"\0") or status not in (b"0", b"1"):
+                    raise HistoryError("Git did not return a merge result.")
+                tree = _oid(oid)
+                if status == b"0":
+                    conflicts = _conflict_entries(entries.rstrip(b"\0") + b"\0") if (
+                        entries.strip(b"\0")
+                    ) else ()
+                    return UniverseResult(
+                        plan.identity, plan, "conflict", None, None, index,
+                        "Git reported a three-way merge conflict.", version, incomplete_quality,
+                        conflicts=conflicts, failure_kind="merge_conflict",
+                    )
+                current = _oid(run(shadow, "commit-tree", tree, "-p", current, "-p", incoming,
+                                    "-m", f"Merge {incoming}", object_dir=objects, synthetic=True))
+                run(shadow, "read-tree", tree, object_dir=objects)
+                continue
             if isinstance(operation, ApplyPatch):
                 patch = operation.content
                 description = "patch " + hashlib.sha256(patch).hexdigest()

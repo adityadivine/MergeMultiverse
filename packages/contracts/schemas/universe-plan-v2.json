@@ -18,6 +18,14 @@
             "type": "object", "additionalProperties": false,
             "required": ["kind", "commit"],
             "properties": {
+              "kind": {"const": "merge_commit"},
+              "commit": {"$ref": "#/$defs/oid"}
+            }
+          },
+          {
+            "type": "object", "additionalProperties": false,
+            "required": ["kind", "commit"],
+            "properties": {
               "kind": {"const": "apply_commit_diff"},
               "commit": {"$ref": "#/$defs/oid"},
               "mainline": {"type": "integer", "minimum": 1, "maximum": 1000}
