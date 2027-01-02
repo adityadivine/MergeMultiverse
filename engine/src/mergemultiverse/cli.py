@@ -343,3 +343,43 @@ def search_plan(
     payload["version"] = "1"
     payload["seed"] = str(result.seed) if result.seed is not None else None
     typer.echo(json.dumps(payload))
+
+
+@app.command("commutativity")
+def commutativity_cmd(
+    repository: Path,
+    base: str,
+    change_a: str,
+    change_b: str,
+) -> None:
+    """Analyze pairwise textual and tree-level commutativity for two commits."""
+    from mergemultiverse.commutativity import analyze_pairwise_commutativity
+    from mergemultiverse.history import HistoryError
+
+    try:
+        finding = analyze_pairwise_commutativity(repository, base, change_a, change_b)
+    except HistoryError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1) from exc
+    typer.echo(json.dumps(finding.to_portable(), sort_keys=True))
+
+
+@app.command("dependencies")
+def dependencies_cmd(
+    repository: Path,
+    base: str,
+    changes: Annotated[list[str], typer.Argument()],
+    max_pairs: int = 100,
+) -> None:
+    """Discover bounded structural and textual ordering dependencies."""
+    from mergemultiverse.dependencies import discover_structural_dependencies
+    from mergemultiverse.history import HistoryError
+
+    try:
+        report = discover_structural_dependencies(
+            repository, base, changes, max_pairs=max_pairs
+        )
+    except HistoryError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1) from exc
+    typer.echo(json.dumps(report.to_portable(), sort_keys=True))
