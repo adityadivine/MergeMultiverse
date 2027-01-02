@@ -542,12 +542,12 @@ def _construct_universe(
                 raw = run(shadow, "merge-tree", "--write-tree", "--stdin", "-z", "--no-messages",
                           stdin_data=f"{current} {incoming}\n".encode("ascii"),
                           object_dir=objects)
-                status, _, payload = raw.partition(b"\0")
+                merge_status, _, payload = raw.partition(b"\0")
                 oid, _, entries = payload.partition(b"\0")
-                if not raw.endswith(b"\0") or status not in (b"0", b"1"):
+                if not raw.endswith(b"\0") or merge_status not in (b"0", b"1"):
                     raise HistoryError("Git did not return a merge result.")
                 tree = _oid(oid)
-                if status == b"0":
+                if merge_status == b"0":
                     conflicts = _conflict_entries(entries.rstrip(b"\0") + b"\0") if (
                         entries.strip(b"\0")
                     ) else ()
