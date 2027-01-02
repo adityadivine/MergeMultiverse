@@ -383,3 +383,31 @@ def dependencies_cmd(
         typer.echo(str(exc), err=True)
         raise typer.Exit(code=1) from exc
     typer.echo(json.dumps(report.to_portable(), sort_keys=True))
+
+
+@app.command("experiment-preflight")
+def experiment_preflight_cmd(runtime: str = "docker") -> None:
+    """Verify container runtime availability without running untrusted code."""
+    from mergemultiverse.experiment import preflight_container_runtime
+    from mergemultiverse.history import HistoryError
+
+    try:
+        info = preflight_container_runtime(runtime)
+    except HistoryError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1) from exc
+    typer.echo(json.dumps(info, sort_keys=True))
+
+
+@app.command("adapters-detect")
+def adapters_detect_cmd(workspace: Path) -> None:
+    """Detect supported Python and JS/TS adapters in a directory without executing code."""
+    from mergemultiverse.adapters import detect_adapters
+    from mergemultiverse.history import HistoryError
+
+    try:
+        plans = detect_adapters(workspace)
+    except HistoryError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1) from exc
+    typer.echo(json.dumps([p.to_portable() for p in plans], sort_keys=True))
