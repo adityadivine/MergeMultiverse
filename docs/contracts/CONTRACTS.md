@@ -80,3 +80,7 @@ A `merge_commit` operation merges the current synthetic commit and the pinned
 incoming commit with Git's three-way merge. Success creates a synthetic commit
 with both parents. Conflicts return `merge_conflict` with available stage entries
 and no result tree. Historical manual resolutions require separate evidence.
+
+A top-level `revert_commit_diff` operation applies the inverse of the selected
+commit diff to the current tree. A merge commit still needs an explicit mainline.
+The operation creates a synthetic commit and preserves intervening history.

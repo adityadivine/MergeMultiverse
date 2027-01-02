@@ -438,3 +438,8 @@ Head 94f5e7f passed Foundation 53316118487 and Planning 53316118105. Added a
 checkout-free three-way merge operation with two synthetic commit parents and
 conflict reporting. Real Git fixtures cover clean and conflicted merges.
 Verification of the new operation is pending.
+
+Head 1c5a4dd passed Planning 53316529206 and the engine and web jobs in
+Foundation 53316529216. Added explicit inverse commit-diff replay with a real
+Git fixture that checks the reference tree and distinct synthetic history.
+Verification of this addition is pending.

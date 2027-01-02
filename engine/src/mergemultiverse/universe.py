@@ -33,6 +33,13 @@ class ApplyCommitDiff:
 
 
 @dataclass(frozen=True)
+class RevertCommitDiff(ApplyCommitDiff):
+    """Apply the inverse of a pinned commit diff to the current tree."""
+
+    kind: str = field(default="revert_commit_diff", init=False)
+
+
+@dataclass(frozen=True)
 class ApplyCommitSeries:
     """An ordered series of commit diffs, preserving each selected parent."""
 
@@ -235,6 +242,10 @@ class UniversePlanV2:
                 for commit in commits:
                     if not isinstance(commit, ApplyCommitDiff):
                         raise HistoryError("Invalid commit series operation.")
+                    if isinstance(operation, ApplyCommitSeries) and isinstance(
+                        commit, RevertCommitDiff
+                    ):
+                        raise HistoryError("Reverts must be top-level operations.")
                     UniversePlan(self.repository_id, self.base, (commit.commit,), self.reference,
                                  operation_mainlines=((1, commit.mainline),)
                                  if commit.mainline is not None else ())
@@ -321,13 +332,15 @@ class UniversePlanV2:
         for item in raw:
             if not isinstance(item, dict):
                 raise HistoryError("Invalid universe plan operation.")
-            if (item.get("kind") == "apply_commit_diff" and set(item) in (
+            if (item.get("kind") in ("apply_commit_diff", "revert_commit_diff") and set(item) in (
                     {"kind", "commit"}, {"kind", "commit", "mainline"})
                     and isinstance(item.get("commit"), str)):
                 parent = item.get("mainline")
                 if "mainline" in item and (type(parent) is not int or not 1 <= parent <= 1000):
                     raise HistoryError("Invalid universe plan mainline.")
-                operations.append(ApplyCommitDiff(item["commit"], parent))
+                operation_type = (RevertCommitDiff if item["kind"] == "revert_commit_diff"
+                                  else ApplyCommitDiff)
+                operations.append(operation_type(item["commit"], parent))
             elif (item.get("kind") == "merge_commit" and set(item) == {"kind", "commit"}
                     and isinstance(item.get("commit"), str)):
                 operations.append(MergeCommit(item["commit"]))
@@ -528,6 +541,7 @@ def _construct_universe(
             else:
                 steps.append((index, item))
         for index, operation in steps:
+            apply_options = ("--reverse",) if isinstance(operation, RevertCommitDiff) else ()
             if time.monotonic() > deadline:
                 return UniverseResult(
                     plan.identity, plan, "failed", None, None, index,
@@ -587,13 +601,13 @@ def _construct_universe(
                 patch = run(shadow, "diff-tree", "--binary", "--full-index", "--no-renames",
                             "--no-ext-diff", "--no-textconv", "-r", "-p", "--no-commit-id",
                             *diff_base, object_dir=objects)
-                description = change
+                description = f"revert {change}" if apply_options else change
             if patch:
                 patch_file = shadow / "universe.patch"
                 patch_file.write_bytes(patch)
                 try:
-                    run(shadow, "apply", "--cached", "--3way", "--", str(patch_file),
-                         object_dir=objects)
+                    run(shadow, "apply", "--cached", "--3way", *apply_options,
+                        "--", str(patch_file), object_dir=objects)
                 except GitCancelled:
                     raise
                 except (GitTimeout, GitOutputLimit) as exc:

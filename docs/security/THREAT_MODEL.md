@@ -56,3 +56,9 @@ path-escaping patch fixtures must fail closed. Git processes complex untrusted
 patch data, so these checks do not establish safety for hostile repositories or
 patches. Base64 is encoding, not redaction: plans and resulting packs can contain
 private source material and must be reviewed before sharing.
+
+Three-way merge and inverse diff replay run inside the copied bare Git
+repository. They use pinned object IDs, the existing Git time and output caps,
+and no checkout. Merge conflict trees stay in the disposable object store.
+These controls do not impose a hard aggregate disk quota on Git's temporary
+objects. Hostile repositories remain outside the replay trust boundary.

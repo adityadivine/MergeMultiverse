@@ -14,6 +14,7 @@ from mergemultiverse.universe import (
     ApplyCommitSeries,
     ApplyPatch,
     MergeCommit,
+    RevertCommitDiff,
     PullRequestSource,
     UniversePlan,
     UniversePlanV2,
@@ -412,6 +413,12 @@ def test_supplied_patch_and_commit_diff_replay_in_one_plan(tmp_path: Path) -> No
     merged = construct_universe(tmp_path, merge_plan)
     assert merged.status == "constructed" and merged.tree == expected_tree
     assert merged == construct_universe(tmp_path, merge_plan)
+    revert_plan = UniversePlanV2(REPOSITORY_ID, reference, (RevertCommitDiff(patch_commit),),
+                                 change)
+    assert load_universe_plan(revert_plan.canonical_bytes()) == revert_plan
+    reverted = construct_universe(tmp_path, revert_plan)
+    assert reverted.status == "constructed" and reverted.reference_quality == "EXACT_TREE_MATCH"
+    assert reverted.commit != change
     plan_file = tmp_path / "plan.json"
     plan_file.write_bytes(plan.canonical_bytes())
     cli = CliRunner().invoke(app, ["universe-build-plan", str(tmp_path), str(plan_file)])
