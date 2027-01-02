@@ -106,10 +106,12 @@ def test_search_cli_emits_candidates_without_building(tmp_path) -> None:
     path = tmp_path / "plan.json"
     path.write_bytes(plan.canonical_bytes())
     result = CliRunner().invoke(app, ["search-plan", str(path), "--strategy", "sampled",
-                                     "--seed", "2", "--max-candidates", "2",
+                                     "--seed", "18446744073709551615", "--max-candidates", "2",
                                      "--constraint", "1:2:user"])
     assert result.exit_code == 0, result.output
     data = json.loads(result.output)
+    assert data["version"] == "1" and data["seed"] == "18446744073709551615"
+    assert data["max_candidates"] == 2 and data["max_seconds"] == 5
     assert data["plan_id"] == plan.identity and data["coverage"] == "sampled"
     assert all(candidate.index(CHANGES[0]) < candidate.index(CHANGES[1])
                for candidate in data["candidates"])

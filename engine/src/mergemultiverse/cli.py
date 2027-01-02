@@ -339,4 +339,7 @@ def search_plan(
     except (OSError, UnicodeError, ValueError) as exc:
         typer.echo(f"Search unavailable: {type(exc).__name__}", err=True)
         raise typer.Exit(1) from exc
-    typer.echo(json.dumps(asdict(result)))
+    payload = asdict(result)
+    payload["version"] = "1"
+    payload["seed"] = str(result.seed) if result.seed is not None else None
+    typer.echo(json.dumps(payload))

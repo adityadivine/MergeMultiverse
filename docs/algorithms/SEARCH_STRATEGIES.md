@@ -25,6 +25,8 @@ sampled coverage is never labeled exhaustive even when every candidate is found.
 Each candidate also has a canonical universe-plan ID derived from the original
 base, repository, reference and reordered operations; explicit mainlines follow
 their commits. The original plan remains necessary to construct the full plan.
+CLI results use version 1 and include the requested candidate and time budgets.
+The seed is a decimal string in JSON to preserve all 64 bits in web consumers.
 Wall-time cancellation can yield fewer candidates across different machines.
 No heuristic prioritization, arbitrary repeated changes, concurrent execution,
 Git-operation budget, persistent resume or storage budget is implemented.

@@ -33,6 +33,8 @@ class SearchResult:
     stop_reason: str
     coverage: str
     considered: int
+    max_candidates: int
+    max_seconds: float
 
 
 class _Stopped(Exception):
@@ -177,4 +179,5 @@ def generate_candidates(
     coverage = ("exhaustive" if strategy != "sampled" and reason == "space_exhausted" else
                 "sampled" if strategy == "sampled" else "partial")
     return SearchResult(plan.identity, strategy, seed, algorithm, total, eligible, constraints,
-                        tuple(selected), tuple(plan_ids), reason, coverage, considered)
+                        tuple(selected), tuple(plan_ids), reason, coverage, considered,
+                        max_candidates, max_seconds)
