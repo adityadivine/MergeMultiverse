@@ -337,3 +337,9 @@ image, source-free preflight and resource limits. Final snapshot manifest
 `81fb060db123d30924a9964d21eded1633aa0d63a5f3b7a46553184b1f5b51b4`,
 runner `604786f0eac1ed5d8b8cd09b2d023c3977aff0c6bd15c9ea0d907dad3038e8a9`.
 Hosted checks and cross-runtime search-result contracts remain pending.
+
+M03 PR #4 was squash-merged to main as `4b42601` after final head d765217
+passed Foundation 52469851597 and Planning 52469851582. M04 PR #5 is still
+draft and currently targets the old M03 feature branch; it needs a careful
+stack reconciliation and retarget to main before completion. Additional M04
+candidate-plan identity changes are present locally and unverified.

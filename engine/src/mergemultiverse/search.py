@@ -29,6 +29,7 @@ class SearchResult:
     eligible_space: int | None
     constraints: tuple[Constraint, ...]
     candidates: tuple[tuple[str, ...], ...]
+    candidate_plan_ids: tuple[str, ...]
     stop_reason: str
     coverage: str
     considered: int
@@ -54,7 +55,7 @@ def generate_candidates(
     if type(max_candidates) is not int or not 1 <= max_candidates <= 1000:
         raise HistoryError("Candidate budget must be between 1 and 1000.")
     if (isinstance(max_seconds, bool) or not isinstance(max_seconds, (int, float))
-            or not math.isfinite(max_seconds) or not 0.01 <= max_seconds <= 30):
+            or not 0.01 <= max_seconds <= 30 or not math.isfinite(max_seconds)):
         raise HistoryError("Time budget must be between 0.01 and 30 seconds.")
     if strategy == "sampled":
         if type(seed) is not int or not 0 <= seed < 2**64:
@@ -100,6 +101,18 @@ def generate_candidates(
 
     eligible: int | None = None
     selected: list[tuple[str, ...]] = []
+    plan_ids: list[str] = []
+    parents = {operation.commit: operation.mainline for operation in plan.operations}
+
+    def record(ordering: tuple[int, ...]) -> None:
+        candidate = tuple(plan.changes[index] for index in ordering)
+        selections = tuple((index, parent) for index, commit in enumerate(candidate, start=1)
+                           if (parent := parents[commit]) is not None)
+        candidate_plan = UniversePlan(plan.repository_id, plan.base, candidate, plan.reference,
+                                      operation_mainlines=selections)
+        selected.append(candidate)
+        plan_ids.append(candidate_plan.identity)
+
     considered = 0
     total = math.factorial(size)
     algorithm = "topological-lexicographic-v1"
@@ -135,7 +148,7 @@ def generate_candidates(
                         break
                     mask |= 1 << index
                 if valid:
-                    selected.append(tuple(plan.changes[index] for index in ordering))
+                    record(tuple(ordering))
                     if len(selected) >= max_candidates or len(selected) == eligible:
                         break
             reason = ("space_exhausted" if considered == total or len(selected) == eligible else
@@ -148,7 +161,7 @@ def generate_candidates(
                     return
                 if mask == full:
                     considered += 1
-                    selected.append(tuple(plan.changes[index] for index in ordering))
+                    record(ordering)
                     return
                 for index in range(size):
                     if (not mask & (1 << index)
@@ -164,4 +177,4 @@ def generate_candidates(
     coverage = ("exhaustive" if strategy != "sampled" and reason == "space_exhausted" else
                 "sampled" if strategy == "sampled" else "partial")
     return SearchResult(plan.identity, strategy, seed, algorithm, total, eligible, constraints,
-                        tuple(selected), reason, coverage, considered)
+                        tuple(selected), tuple(plan_ids), reason, coverage, considered)

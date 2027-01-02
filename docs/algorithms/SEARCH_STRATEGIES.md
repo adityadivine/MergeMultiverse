@@ -22,6 +22,9 @@ sampling over constrained orders. It scans at most `max(1000, 20 * candidate
 budget)` ranks, capped by the unconstrained space. The result records the
 algorithm, seed, examined count, constraints, candidates and stop reason;
 sampled coverage is never labeled exhaustive even when every candidate is found.
+Each candidate also has a canonical universe-plan ID derived from the original
+base, repository, reference and reordered operations; explicit mainlines follow
+their commits. The original plan remains necessary to construct the full plan.
 Wall-time cancellation can yield fewer candidates across different machines.
 No heuristic prioritization, arbitrary repeated changes, concurrent execution,
 Git-operation budget, persistent resume or storage budget is implemented.

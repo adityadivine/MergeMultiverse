@@ -20,6 +20,9 @@ def test_exhaustive_search_enumerates_and_reports_bounds() -> None:
     assert all_results.unconstrained_space == all_results.eligible_space == 6
     assert len(set(all_results.candidates)) == 6
     assert all_results.coverage == "exhaustive" and all_results.stop_reason == "space_exhausted"
+    assert all_results.candidate_plan_ids == tuple(
+        UniversePlan(ID, BASE, candidate).identity for candidate in all_results.candidates
+    )
     partial = generate_candidates(plan, strategy="exhaustive", max_candidates=2)
     assert partial.candidates == all_results.candidates[:2]
     assert partial.coverage == "partial" and partial.stop_reason == "candidate_budget"
@@ -58,6 +61,16 @@ def test_sampling_is_seeded_bounded_and_never_called_exhaustive() -> None:
     assert len(full.candidates) == 6
 
 
+def test_reordered_plans_preserve_operation_mainlines() -> None:
+    plan = UniversePlan(ID, BASE, CHANGES, mainlines=((CHANGES[1], 2),))
+    result = generate_candidates(plan, strategy="exhaustive")
+    for candidate, identity in zip(result.candidates, result.candidate_plan_ids, strict=True):
+        position = candidate.index(CHANGES[1]) + 1
+        reordered = UniversePlan(ID, BASE, candidate, operation_mainlines=((position, 2),))
+        assert reordered.identity == identity
+    assert plan.identity in result.candidate_plan_ids
+
+
 def test_cancellation_and_invalid_inputs_are_explicit() -> None:
     plan = UniversePlan(ID, BASE, CHANGES)
     cancelled = Event()
@@ -68,6 +81,7 @@ def test_cancellation_and_invalid_inputs_are_explicit() -> None:
     for kwargs in ({"strategy": "sampled"}, {"strategy": "sampled", "seed": True},
                    {"strategy": "exhaustive", "max_candidates": 0},
                    {"strategy": "exhaustive", "max_seconds": float("nan")},
+                   {"strategy": "exhaustive", "max_seconds": 10**1000},
                    {"strategy": "pairwise"}):
         with pytest.raises(HistoryError):
             generate_candidates(plan, **kwargs)
