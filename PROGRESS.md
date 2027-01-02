@@ -456,3 +456,10 @@ on top of the merged M03 implementation. Hosted verification is pending.
 M04 PR #5 squash-merged as `09691ad`.
 Implemented `commutativity.py` (`analyze_pairwise_commutativity`), `dependencies.py` (`discover_structural_dependencies`), and CLI commands `commutativity` and `dependencies` on `feat/m05-commutativity-dependencies`.
 Verified in isolated `python:3.13-bookworm` container (`--network none`, `--read-only`, `--cap-drop=ALL`, `--security-opt=no-new-privileges`, `--user 65534:65534`, `--memory 1g`, `--cpus 2`, `--pids-limit 128`): Ruff passed, mypy passed (3 source files), and pytest passed (4 passed in `test_commutativity.py` and `test_dependencies.py`).
+
+
+## M06 isolated experiment engine
+
+M05 PR #7 squash-merged as `797e2a1`.
+Implemented `experiment.py` (`ExperimentPlan`, `ExperimentApproval`, `verify_approval`, `preflight_container_runtime`, `build_container_args`, `execute_experiment`) on `feat/m06-isolated-experiment-engine`.
+Verified in isolated `python:3.13-bookworm` container (`--network none`, `--read-only`, `--cap-drop=ALL`, `--security-opt=no-new-privileges`, `--user 65534:65534`, `--memory 1g`, `--cpus 2`, `--pids-limit 128`): Ruff passed, mypy passed, and pytest passed (5 passed in `test_experiment.py`).
