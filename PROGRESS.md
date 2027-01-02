@@ -427,3 +427,9 @@ in that attempt. Snapshot manifest
 `f774f41c2893c75e0d125d24a5a7f94b21cd2c270684c571b845a4965cbe77d6`,
 runner `130f8c767c6d0ed4ca07323a1d8f00a20440c1d7f18ed5e1191a0e56df8437ab`.
 The corrected changes require verification; M03 remains incomplete.
+
+Head feb751c passed hosted Foundation 53315816429 and Planning 53315816428,
+including the corrected ordered-series and squashed-patch tests. Added a real
+Git conflict fixture to check series operation indexing, partial reference
+quality and preservation of a dirty source. Verification of that fixture is
+pending. Actual merge reconstruction and the remaining change types are open.

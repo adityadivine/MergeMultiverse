@@ -448,6 +448,30 @@ def test_supplied_patch_validation_and_path_escape(tmp_path: Path) -> None:
         UniversePlanV2(REPOSITORY_ID, base, (ApplyPatch(patch, squashed=True),))
 
 
+def test_series_conflict_reports_enclosing_operation_without_partial_tree(tmp_path: Path) -> None:
+    base = init(tmp_path)
+    git(tmp_path, "checkout", "-b", "first")
+    (tmp_path / "base.txt").write_text("first\n", encoding="utf-8")
+    git(tmp_path, "commit", "-am", "first")
+    first = git(tmp_path, "rev-parse", "HEAD")
+    git(tmp_path, "checkout", "-b", "second", base)
+    (tmp_path / "base.txt").write_text("second\n", encoding="utf-8")
+    git(tmp_path, "commit", "-am", "second")
+    second = git(tmp_path, "rev-parse", "HEAD")
+    (tmp_path / "base.txt").write_text("uncommitted\n", encoding="utf-8")
+    before = git(tmp_path, "status", "--porcelain")
+    plan = UniversePlanV2(REPOSITORY_ID, base, (
+        ApplyCommitSeries((ApplyCommitDiff(first), ApplyCommitDiff(second))),
+    ), reference=second)
+    result = construct_universe(tmp_path, plan)
+    assert result.status == "conflict" and result.failed_operation == 0
+    assert result.failure_kind == "index_conflict" and result.tree is None and result.commit is None
+    assert result.reference_quality == "PARTIAL_REFERENCE"
+    assert {entry.stage for entry in result.conflicts} == {1, 2, 3}
+    assert git(tmp_path, "status", "--porcelain") == before
+    assert (tmp_path / "base.txt").read_text(encoding="utf-8") == "uncommitted\n"
+
+
 def test_conflict_index_parser_rejects_malformed_entries() -> None:
     from mergemultiverse.universe import _conflict_entries
 
