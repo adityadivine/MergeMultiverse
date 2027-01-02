@@ -23,6 +23,9 @@ describe('workbench static mode', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'CONFLICT' })[0]);
     expect(screen.getByText(/textual merge conflict/i)).toBeTruthy();
 
+    fireEvent.click(screen.getByRole('tab', { name: /Docs/i }));
+    expect(screen.getByText(/Easy Step-by-Step Guide/i)).toBeTruthy();
+
     fireEvent.click(screen.getByRole('tab', { name: /Local AI/i }));
     expect(screen.getByText(/Unavailable in Static Mode/i)).toBeTruthy();
   });

@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { DocsView } from './DocsView';
 
 type TabId =
   | 'overview'
@@ -6,6 +7,7 @@ type TabId =
   | 'commutativity'
   | 'dependencies'
   | 'evidence'
+  | 'docs'
   | 'ai';
 
 interface UniverseRow {
@@ -95,6 +97,7 @@ const TABS: { id: TabId; label: string }[] = [
   { id: 'commutativity', label: 'Commutativity' },
   { id: 'dependencies', label: 'Dependencies' },
   { id: 'evidence', label: 'Evidence' },
+  { id: 'docs', label: 'Docs' },
   { id: 'ai', label: 'Local AI' },
 ];
 
@@ -264,7 +267,80 @@ export function App() {
                 A local-first laboratory for constructing, comparing, and investigating alternative
                 development histories with reproducible evidence.
               </p>
+              <div className="hero-actions">
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => setTab('multiverse')}
+                >
+                  Explore Synthetic Demo
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => setTab('docs')}
+                >
+                  Read Easy Docs
+                </button>
+              </div>
             </div>
+
+            <div className="steps-strip" aria-label="How MergeMultiverse works">
+              <div className="step-card" style={{ animationDelay: '0ms' }}>
+                <span className="step-num">01 / PICK</span>
+                <h3>Choose base & changes</h3>
+                <p>Select a pinned commit and the historical changes you want to replay.</p>
+              </div>
+              <div className="step-card" style={{ animationDelay: '60ms' }}>
+                <span className="step-num">02 / REPLAY</span>
+                <h3>Build alternative orders</h3>
+                <p>Construct universes in isolated private workspaces without touching your repo.</p>
+              </div>
+              <div className="step-card" style={{ animationDelay: '120ms' }}>
+                <span className="step-num">03 / COMPARE</span>
+                <h3>Verify with evidence</h3>
+                <p>Inspect trees, conflicts, dependencies, and minimal failure sequences.</p>
+              </div>
+            </div>
+
+            <section className="panel" aria-labelledby="capabilities">
+              <div className="panel-header">
+                <h2 id="capabilities">What you can investigate</h2>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => setTab('docs')}
+                >
+                  Step-by-step guide →
+                </button>
+              </div>
+              <div className="feature-grid">
+                <div className="feature-item">
+                  <h3>Alternative Universes</h3>
+                  <p>Reorder, omit, or transplant commits to test counterfactual timelines.</p>
+                </div>
+                <div className="feature-item">
+                  <h3>Commutativity Matrix</h3>
+                  <p>See if A → B and B → A produce the same tree, different trees, or conflicts.</p>
+                </div>
+                <div className="feature-item">
+                  <h3>Hidden Dependencies</h3>
+                  <p>Separate file-overlap hints from real order-dependent conflicts.</p>
+                </div>
+                <div className="feature-item">
+                  <h3>Failure Minimization</h3>
+                  <p>Automatically shrink a failing sequence to the smallest reproducible set.</p>
+                </div>
+                <div className="feature-item">
+                  <h3>Isolated Execution</h3>
+                  <p>Run checks inside non-root, offline containers with human-only approval.</p>
+                </div>
+                <div className="feature-item">
+                  <h3>Optional Local AI</h3>
+                  <p>Connect your local Ollama model for cited Q&amp;A. Zero cloud APIs required.</p>
+                </div>
+              </div>
+            </section>
 
             <section className="panel" aria-labelledby="status">
               <div className="panel-header">
@@ -578,6 +654,8 @@ export function App() {
             {importedError && <p className="err">{importedError}</p>}
           </section>
         )}
+
+        {tab === 'docs' && <DocsView />}
 
         {tab === 'ai' && (
           <section className="panel" aria-labelledby="ai-heading">
