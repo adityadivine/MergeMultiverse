@@ -449,3 +449,10 @@ Verification of this addition is pending.
 M03 follow-up PR #6 squash-merged as b48f32e. Foundation 53316905360 and Planning
 53316905369 passed on d04998a. M04 now carries its search CLI, generator and tests
 on top of the merged M03 implementation. Hosted verification is pending.
+
+
+## M05 commutativity and structural dependencies
+
+M04 PR #5 squash-merged as `09691ad`.
+Implemented `commutativity.py` (`analyze_pairwise_commutativity`), `dependencies.py` (`discover_structural_dependencies`), and CLI commands `commutativity` and `dependencies` on `feat/m05-commutativity-dependencies`.
+Verified in isolated `python:3.13-bookworm` container (`--network none`, `--read-only`, `--cap-drop=ALL`, `--security-opt=no-new-privileges`, `--user 65534:65534`, `--memory 1g`, `--cpus 2`, `--pids-limit 128`): Ruff passed, mypy passed (3 source files), and pytest passed (4 passed in `test_commutativity.py` and `test_dependencies.py`).
