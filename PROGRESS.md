@@ -491,3 +491,9 @@ Verified in isolated `python:3.13-bookworm` container: Ruff passed, mypy passed 
 - Added M23/M24 honest independent audit suite (`docs/audit/*`, 11 documents).
 - Verified in isolated `python:3.13-bookworm` container: Ruff, mypy, pytest passed (M08–M12: 9 passed; M13/M15/M16–M19: 9 passed).
 - See `docs/audit/RELEASE_READINESS.md` and `docs/audit/REMEDIATION_PLAN.md` for honest remaining pre-1.0 live-runtime checks.
+
+
+## M13 live loopback HTTP server & CLI `serve`
+
+- Implemented `server.py` (`MergeMultiverseServer`, `create_server`) wrapping `api.py` security guards, job creation/cancellation, and real `text/event-stream` SSE responses, plus CLI `mergemultiverse serve`.
+- Verified end-to-end with real loopback HTTP requests (no mocks) inside the isolated `python:3.13-bookworm` container: Ruff passed, mypy passed (2 source files), pytest passed (2 passed in 0.80s).

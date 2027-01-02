@@ -9,3 +9,4 @@ Verified in isolated `python:3.13-bookworm` container (`--network none`, `--read
 - M13, M15 reports, M16–M19 AI (`test_api.py`, `test_reports.py`, `test_ai.py`): **9 passed** (0.74s). Ruff & mypy clean.
 
 Frontend (`apps/web`): Vitest tests updated in `App.test.tsx`; verified by GitHub Actions `web` job upon PR push.
+- M13 live loopback HTTP server (`test_server.py`): **2 passed** (0.80s, real loopback HTTP + Bearer auth + job cancel + SSE). Ruff & mypy clean.
