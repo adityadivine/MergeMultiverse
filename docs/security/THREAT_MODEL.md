@@ -43,3 +43,22 @@ Change descriptions expose repository-relative paths and Git object identifiers;
 these may reveal private information even though local filesystem paths and Git
 configuration are not exported. A patch digest identifies the observed bytes,
 not authorship, repository membership or trusted provenance.
+
+Cooperative cancellation checks metadata copy and Git child execution and reaps
+the direct Git child. It does not interrupt an individual filesystem operation,
+and cancellation is not evidence of isolation against a malicious kernel or
+arbitrary subprocess trees. Pack destination paths still require a trusted,
+nonconcurrently modified parent directory.
+
+V2 plans may contain caller-supplied patch bytes. They are bounded and applied
+only to the private Git index with isolated Git configuration; malformed and
+path-escaping patch fixtures must fail closed. Git processes complex untrusted
+patch data, so these checks do not establish safety for hostile repositories or
+patches. Base64 is encoding, not redaction: plans and resulting packs can contain
+private source material and must be reviewed before sharing.
+
+Three-way merge and inverse diff replay run inside the copied bare Git
+repository. They use pinned object IDs, the existing Git time and output caps,
+and no checkout. Merge conflict trees stay in the disposable object store.
+These controls do not impose a hard aggregate disk quota on Git's temporary
+objects. Hostile repositories remain outside the replay trust boundary.

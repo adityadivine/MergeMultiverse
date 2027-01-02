@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mergemultiverse.local.invalid/schemas/universe-plan-v2.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "repository_id", "base", "reference", "operations", "policy"],
+  "properties": {
+    "version": {"const": "2"},
+    "repository_id": {"type": "string", "minLength": 36, "maxLength": 36, "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"},
+    "base": {"$ref": "#/$defs/oid"},
+    "reference": {"anyOf": [{"$ref": "#/$defs/oid"}, {"type": "null"}]},
+    "policy": {"const": "git-apply-cached-3way-v1"},
+    "operations": {
+      "type": "array", "maxItems": 30,
+      "items": {
+        "oneOf": [
+          {
+            "type": "object", "additionalProperties": false,
+            "required": ["kind", "commit"],
+            "properties": {
+              "kind": {"const": "merge_commit"},
+              "commit": {"$ref": "#/$defs/oid"}
+            }
+          },
+          {
+            "type": "object", "additionalProperties": false,
+            "required": ["kind", "commit"],
+            "properties": {
+              "kind": {"enum": ["apply_commit_diff", "revert_commit_diff"]},
+              "commit": {"$ref": "#/$defs/oid"},
+              "mainline": {"type": "integer", "minimum": 1, "maximum": 1000}
+            }
+          },
+          {
+            "type": "object", "additionalProperties": false,
+            "required": ["kind", "patch_base64"],
+            "properties": {
+              "kind": {"const": "apply_patch"},
+              "patch_base64": {"type": "string", "minLength": 4, "maxLength": 43692, "pattern": "^[A-Za-z0-9+/]*={0,2}$"}
+            }
+          },
+          {
+            "type": "object", "additionalProperties": false,
+            "required": ["kind", "commits"],
+            "properties": {
+              "kind": {"const": "apply_commit_series"},
+              "commits": {
+                "type": "array", "minItems": 1, "maxItems": 30,
+                "items": {
+                  "type": "object", "additionalProperties": false,
+                  "required": ["commit"],
+                  "properties": {
+                    "commit": {"$ref": "#/$defs/oid"},
+                    "mainline": {"type": "integer", "minimum": 1, "maximum": 1000}
+                  }
+                }
+              }
+            }
+          },
+          {
+            "type": "object", "additionalProperties": false,
+            "required": ["kind", "patch_base64", "pull_request"],
+            "properties": {
+              "kind": {"enum": ["apply_pull_request_patch", "apply_squashed_pull_request"]},
+              "patch_base64": {"type": "string", "minLength": 4, "maxLength": 43692, "pattern": "^[A-Za-z0-9+/]*={0,2}$"},
+              "pull_request": {
+                "type": "object", "additionalProperties": false,
+                "required": ["provider", "verification", "owner", "repository", "number", "base", "head"],
+                "properties": {
+                  "provider": {"const": "github"},
+                  "verification": {"const": "user_asserted"},
+                  "owner": {"type": "string", "minLength": 1, "maxLength": 39, "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,38}$"},
+                  "repository": {"type": "string", "minLength": 1, "maxLength": 100, "pattern": "^[A-Za-z0-9_.-]+$", "not": {"enum": [".", ".."]}},
+                  "number": {"type": "integer", "minimum": 1, "maximum": 2147483647},
+                  "base": {"$ref": "#/$defs/oid"},
+                  "head": {"$ref": "#/$defs/oid"}
+                }
+              }
+            }
+          }
+        ]
+      }
+    }
+  },
+  "$defs": {"oid": {"type": "string", "minLength": 40, "maxLength": 40, "pattern": "^[0-9a-f]{40}$"}}
+}

@@ -39,3 +39,48 @@ repository UUID corresponds to the selected local repository.
 verify the change digest, selected parent, path safety, repository identity or
 Git object existence; consumers need semantic checks before trusting imported
 descriptions. It is not yet a complete portable change or investigation model.
+
+`universe-result-v1.json` describes CLI construction output. It identifies a
+separately retained canonical plan by digest and distinguishes a constructed
+tree from conflicts, unsupported operations, cancellation and failure. Result
+objects do not embed the input plan. The schema checks basic status consistency,
+not Git object existence, conflict-path safety or the truth of reference quality.
+
+## Universe plan v2: supplied patch operations
+
+The v2 schema adds `apply_patch` alongside `apply_commit_diff`. Each patch is
+embedded as canonical base64 of 1–32,768 bytes; the complete JSON input and
+canonical output are limited to 65,536 bytes and 30 operations. The plan ID is
+SHA-256 of compact, sorted-key ASCII JSON including the patch bytes. Identical
+content and semantic inputs yield the same ID; changing the patch changes the
+ID. The parser rejects duplicate/unknown fields and noncanonical base64 in
+addition to structural validation. Structural schema validation alone does not
+enforce all base64 and aggregate-byte requirements. Retained plans contain the
+actual patch, not merely a digest, and may include confidential source data.
+
+An `apply_patch` operation applies the supplied bytes with Git's cached 3-way
+policy. It does not assert authorship, repository membership, pull-request
+provenance, cherry-pick equivalence or merge reconstruction. Missing base blob
+objects, malformed patches and unsafe paths can cause failure or conflict;
+neither should be interpreted as a verified runtime result.
+
+An `apply_pull_request_patch` operation uses the same patch policy but records
+user-asserted GitHub owner, repository, PR number and pinned base/head IDs.
+Those fields and the patch bytes contribute to the plan identity. They are
+not verified against GitHub or proof that the patch came from that PR; this
+operation performs no network access. Names and patch contents can be private.
+
+V2 also permits an ordered commit series and a distinct user-asserted squashed
+PR patch. Each series member is applied as a separate synthetic commit; the
+failure index identifies the enclosing operation. A squashed patch is applied
+once and does not prove that a historical GitHub squash took place. The total
+number of expanded commit and patch steps is limited to 30.
+
+A `merge_commit` operation merges the current synthetic commit and the pinned
+incoming commit with Git's three-way merge. Success creates a synthetic commit
+with both parents. Conflicts return `merge_conflict` with available stage entries
+and no result tree. Historical manual resolutions require separate evidence.
+
+A top-level `revert_commit_diff` operation applies the inverse of the selected
+commit diff to the current tree. A merge commit still needs an explicit mainline.
+The operation creates a synthetic commit and preserves intervening history.

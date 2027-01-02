@@ -19,11 +19,26 @@ Git versions. This is a commit-diff description, not a complete model for PRs,
 series, patches or branch transplantation.
 
 The engine represents each ordered item as an `ApplyCommitDiff` operation.
-This limited type does not represent cherry-picks, reverts, patches or merge
-reconstruction. Mainlines can be selected by commit or by one-based operation
+Plan v2 additionally supports explicitly supplied `ApplyPatch` bytes. Neither
+operation represents cherry-picks, reverts or merge reconstruction. Mainlines
+can be selected by commit or by one-based operation
 index. Commit-keyed selection rejects repeated commits; operation-indexed
 selection permits an explicit parent for each occurrence. The two forms cannot
 be mixed, and applying multiple diffs does not reconstruct the merge operation.
+
+Patch bytes are embedded in the versioned plan and bound to its identity. An
+optional GitHub PR source records caller-asserted owner, repository, PR number
+and pinned base/head, without claiming those details were verified. Git
+applies each patch to the isolated index under the same cached 3-way policy as
+commit diffs. A synthetic commit records the patch SHA-256 rather than a claimed
+historical commit identity. A patch may contain confidential text, and its source
+and authenticity are not established by the plan. No remote patch is fetched.
+
+An explicit commit series can replay a historical branch using the caller's
+ordered pinned commits. A three-way merge instead uses Git ancestry and creates
+a two-parent synthetic commit. An inverse commit diff reverts a selected change
+on the current tree. Cross-repository transplantation and intervention analysis
+remain part of M11.
 
 Private objects are deleted at return unless the user explicitly exports a pack. The pack contains the constructed commit and all objects reachable from it, including its base ancestry; it can therefore contain private history and must be reviewed before sharing. Unrelated refs are not intentionally exported. If a user-selected reference commit is supplied, compare its tree to the resulting tree: matching is `EXACT_TREE_MATCH`, differing is `RECONSTRUCTED_WITH_LIMITATIONS`; failure before comparison is `PARTIAL_REFERENCE`. Without a selected reference the quality is `UNAVAILABLE_REFERENCE`. Equality of trees does not prove equality of histories or of all behavior. Global snapshot atomicity, additional operations, arbitrary merge semantics and broad security verification remain open.
 
@@ -32,3 +47,12 @@ only unmerged index entries establish the latter. Other failed applies without
 unmerged entries remain `apply_failure_unknown`, not an inferred software or
 infrastructure failure. Failures outside the apply step may still raise a
 sanitized error rather than a structured universe result.
+
+The Python construction API accepts a cancellation event. Snapshot traversal
+checks it between bounded reads, and a running Git child is polled and reaped
+on cancellation. A cancelled result has no tree or commit and conservatively
+marks reference quality unavailable. Cancellation is cooperative: filesystem
+operations such as an individual read, write or fsync cannot be interrupted by
+this mechanism, and a cancellation arriving after a pack has successfully
+finished may be too late. This is not a hard wall-clock guarantee or an API job
+manager.

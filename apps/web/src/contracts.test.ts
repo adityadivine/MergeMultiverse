@@ -8,6 +8,10 @@ import planExample from '../../../packages/contracts/examples/universe-plan-v1.j
 import planVector from '../../../packages/contracts/examples/universe-plan-v1-vector.json';
 import changeSchema from '../../../packages/contracts/schemas/change-description-v1.json';
 import changeExample from '../../../packages/contracts/examples/change-description-v1.json';
+import resultSchema from '../../../packages/contracts/schemas/universe-result-v1.json';
+import resultExample from '../../../packages/contracts/examples/universe-result-v1.json';
+import planV2Schema from '../../../packages/contracts/schemas/universe-plan-v2.json';
+import planV2Example from '../../../packages/contracts/examples/universe-plan-v2.json';
 
 describe('capabilities contract', () => {
   it('accepts the shared example and rejects invalid versions and duplicate capabilities', () => {
@@ -54,5 +58,38 @@ describe('change description contract', () => {
     expect(validate({...changeExample, version:'2'})).toBe(false);
     expect(validate({...changeExample, patch_sha256:'a'.repeat(63)})).toBe(false);
     expect(validate({...changeExample, affected_paths:Array(1001).fill('a')})).toBe(false);
+  });
+});
+
+describe('universe result contract', () => {
+  it('rejects contradictory statuses and invalid versions', () => {
+    const validate = new Ajv2020({strict:true}).compile(resultSchema);
+    expect(validate(resultExample)).toBe(true);
+    expect(validate({...resultExample, status:'conflict'})).toBe(false);
+    expect(validate({...resultExample, commit:null})).toBe(false);
+    expect(validate({...resultExample, version:'2'})).toBe(false);
+  });
+});
+
+describe('mixed-operation universe plan contract', () => {
+  it('validates the shared v2 example and rejects invalid patch fields', () => {
+    const validate = new Ajv2020({strict:true}).compile(planV2Schema);
+    expect(validate(planV2Example)).toBe(true);
+    expect(validate({...planV2Example, version:'1'})).toBe(false);
+    expect(validate({...planV2Example, operations:[{kind:'apply_patch'}]})).toBe(false);
+    expect(validate({...planV2Example, operations:[{kind:'apply_patch', patch_base64:'!'}]})).toBe(false);
+    const patch = planV2Example.operations[1];
+    const pull_request = {provider:'github', verification:'user_asserted', owner:'example',
+      repository:'repo', number:1, base:'a'.repeat(40), head:'b'.repeat(40)};
+    const operation = {...patch, kind:'apply_pull_request_patch', pull_request};
+    expect(validate({...planV2Example, operations:[operation]})).toBe(true);
+    expect(validate({...planV2Example, operations:[{...operation,
+      pull_request:{...pull_request, verification:'verified'}}]})).toBe(false);
+    expect(validate({...planV2Example, operations:[{...operation,
+      kind:'apply_squashed_pull_request'}]})).toBe(true);
+    expect(validate({...planV2Example, operations:[{kind:'apply_commit_series',
+      commits:[{commit:'b'.repeat(40)}]}]})).toBe(true);
+    expect(validate({...planV2Example, operations:[{kind:'apply_commit_series',
+      commits:[]}]})).toBe(false);
   });
 });
