@@ -1,0 +1,23 @@
+{
+  "version": "1",
+  "plan_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "strategy": "sampled",
+  "seed": "18446744073709551615",
+  "algorithm": "sampled-example",
+  "unconstrained_space": 1,
+  "eligible_space": 1,
+  "constraints": [],
+  "candidates": [
+    [
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ]
+  ],
+  "candidate_plan_ids": [
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  ],
+  "stop_reason": "space_exhausted",
+  "coverage": "sampled",
+  "considered": 1,
+  "max_candidates": 1,
+  "max_seconds": 5
+}

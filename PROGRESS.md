@@ -443,3 +443,9 @@ Head 1c5a4dd passed Planning 53316529206 and the engine and web jobs in
 Foundation 53316529216. Added explicit inverse commit-diff replay with a real
 Git fixture that checks the reference tree and distinct synthetic history.
 Verification of this addition is pending.
+
+## M04 search integration
+
+M03 follow-up PR #6 squash-merged as b48f32e. Foundation 53316905360 and Planning
+53316905369 passed on d04998a. M04 now carries its search CLI, generator and tests
+on top of the merged M03 implementation. Hosted verification is pending.

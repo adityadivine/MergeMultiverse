@@ -51,3 +51,5 @@ An existing v1 or v2 JSON plan can be constructed with `uv run --locked mergemul
 Construction commands emit versioned `universe-result-v1` JSON containing the plan ID, not the input plan itself; retain the plan separately for reproducibility. A portable result does not prove that referenced Git objects remain available.
 
 Inspect a change with `uv run --locked mergemultiverse change-describe /path/to/repository REPOSITORY_UUID COMMIT_SHA`. For a merge, add `--mainline PARENT_NUMBER`. The result includes the selected base and parents, diff digest, bounded affected paths and explicit limitations; those paths may disclose private names.
+
+Search preview: `uv run --locked mergemultiverse search-plan plan.json --strategy sampled --seed 42 --max-candidates 10`. This generates candidate orderings without constructing or executing them. Use `--strategy exhaustive` or `--strategy pairwise`, and optional one-based constraints such as `--constraint 1:2:user`. The result identifies the base plan, coverage and stop reason; retain the plan to recover each operation's full semantics. Heuristic constraints are not accepted as search restrictions.
