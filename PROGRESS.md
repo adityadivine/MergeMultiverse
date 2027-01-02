@@ -463,3 +463,10 @@ Verified in isolated `python:3.13-bookworm` container (`--network none`, `--read
 M05 PR #7 squash-merged as `797e2a1`.
 Implemented `experiment.py` (`ExperimentPlan`, `ExperimentApproval`, `verify_approval`, `preflight_container_runtime`, `build_container_args`, `execute_experiment`) on `feat/m06-isolated-experiment-engine`.
 Verified in isolated `python:3.13-bookworm` container (`--network none`, `--read-only`, `--cap-drop=ALL`, `--security-opt=no-new-privileges`, `--user 65534:65534`, `--memory 1g`, `--cpus 2`, `--pids-limit 128`): Ruff passed, mypy passed, and pytest passed (5 passed in `test_experiment.py`).
+
+
+## M07 build and test adapters
+
+M06 PR #8 squash-merged as `094d884`.
+Implemented `adapters.py` (`detect_adapters`, `build_python_plan`, `build_node_plan`, `build_custom_plan`, `parse_pytest_summary`, `classify_execution_outcome`) and CLI commands `experiment-preflight` and `adapters-detect` on `feat/m07-build-test-adapters`.
+Verified in isolated `python:3.13-bookworm` container: Ruff passed, mypy passed (2 source files), pytest passed (5 passed in `test_adapters.py`).
