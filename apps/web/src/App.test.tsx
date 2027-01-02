@@ -1,12 +1,16 @@
-import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
 import { App } from './App';
+
+afterEach(() => {
+  cleanup();
+});
 
 describe('workbench static mode', () => {
   it('does not present unavailable experiments as operational', () => {
     render(<App />);
     expect(screen.getByText(/execution are not available yet/i)).toBeTruthy();
-    expect(screen.getByText(/Static Mode/i)).toBeTruthy();
+    expect(screen.getByText(/Local Engine Disconnected/i)).toBeTruthy();
   });
 
   it('switches to synthetic multiverse and commutativity workspaces', () => {
