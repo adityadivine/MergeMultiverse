@@ -69,3 +69,9 @@ user-asserted GitHub owner, repository, PR number and pinned base/head IDs.
 Those fields and the patch bytes contribute to the plan identity. They are
 not verified against GitHub or proof that the patch came from that PR; this
 operation performs no network access. Names and patch contents can be private.
+
+V2 also permits an ordered commit series and a distinct user-asserted squashed
+PR patch. Each series member is applied as a separate synthetic commit; the
+failure index identifies the enclosing operation. A squashed patch is applied
+once and does not prove that a historical GitHub squash took place. The total
+number of expanded commit and patch steps is limited to 30.

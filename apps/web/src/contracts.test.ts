@@ -85,5 +85,11 @@ describe('mixed-operation universe plan contract', () => {
     expect(validate({...planV2Example, operations:[operation]})).toBe(true);
     expect(validate({...planV2Example, operations:[{...operation,
       pull_request:{...pull_request, verification:'verified'}}]})).toBe(false);
+    expect(validate({...planV2Example, operations:[{...operation,
+      kind:'apply_squashed_pull_request'}]})).toBe(true);
+    expect(validate({...planV2Example, operations:[{kind:'apply_commit_series',
+      commits:[{commit:'b'.repeat(40)}]}]})).toBe(true);
+    expect(validate({...planV2Example, operations:[{kind:'apply_commit_series',
+      commits:[]}]})).toBe(false);
   });
 });

@@ -11,6 +11,7 @@ from mergemultiverse.cli import app
 from mergemultiverse.history import HistoryError
 from mergemultiverse.universe import (
     ApplyCommitDiff,
+    ApplyCommitSeries,
     ApplyPatch,
     PullRequestSource,
     UniversePlan,
@@ -392,6 +393,19 @@ def test_supplied_patch_and_commit_diff_replay_in_one_plan(tmp_path: Path) -> No
     assert construct_universe(tmp_path, pr_plan).tree == expected_tree
     assert json.loads(pr_plan.canonical_bytes())["operations"][1]["pull_request"][
         "verification"] == "user_asserted"
+    squashed = UniversePlanV2(REPOSITORY_ID, base,
+                              (ApplyCommitDiff(change), ApplyPatch(patch, source, squashed=True)),
+                              reference)
+    assert load_universe_plan(squashed.canonical_bytes()) == squashed
+    assert squashed.identity != pr_plan.identity
+    assert construct_universe(tmp_path, squashed).tree == expected_tree
+    series = UniversePlanV2(REPOSITORY_ID, base, (ApplyCommitSeries((
+        ApplyCommitDiff(change), ApplyCommitDiff(patch_commit),
+    )),), reference)
+    assert load_universe_plan(series.canonical_bytes()) == series
+    series_result = construct_universe(tmp_path, series)
+    assert series_result.status == "constructed" and series_result.tree == expected_tree
+    assert series_result.reference_quality == "EXACT_TREE_MATCH"
     plan_file = tmp_path / "plan.json"
     plan_file.write_bytes(plan.canonical_bytes())
     cli = CliRunner().invoke(app, ["universe-build-plan", str(tmp_path), str(plan_file)])
@@ -425,6 +439,13 @@ def test_supplied_patch_validation_and_path_escape(tmp_path: Path) -> None:
         PullRequestSource("bad/owner", "repository", 1, base, base)
     with pytest.raises(HistoryError, match="provenance"):
         PullRequestSource("owner", "repository", True, base, base)
+    with pytest.raises(HistoryError, match="must not be empty"):
+        UniversePlanV2(REPOSITORY_ID, base, (ApplyCommitSeries(()),))
+    with pytest.raises(HistoryError, match="at most 30"):
+        UniversePlanV2(REPOSITORY_ID, base,
+                       (ApplyCommitSeries((ApplyCommitDiff(base),) * 31),))
+    with pytest.raises(HistoryError, match="requires pull request provenance"):
+        UniversePlanV2(REPOSITORY_ID, base, (ApplyPatch(patch, squashed=True),))
 
 
 def test_conflict_index_parser_rejects_malformed_entries() -> None:

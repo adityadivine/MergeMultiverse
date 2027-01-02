@@ -419,3 +419,11 @@ replay uses the same isolated patch policy. Offline Ruff, mypy and pytest passed
 runner `5ac26e0c4fc7991034b93fd15c95123ebeed60f55bf34cd3cc159604db25eaeb`.
 Hosted verification of this batch remains pending. Actual merge reconstruction,
 additional change types and full hostile-input review remain incomplete.
+
+Added ordered commit-series operations and distinct user-asserted squashed PR
+patch semantics. The first isolated test attempt stopped at two Ruff E501
+findings; both lines were corrected. No tests or type checks ran for this batch
+in that attempt. Snapshot manifest
+`f774f41c2893c75e0d125d24a5a7f94b21cd2c270684c571b845a4965cbe77d6`,
+runner `130f8c767c6d0ed4ca07323a1d8f00a20440c1d7f18ed5e1191a0e56df8437ab`.
+The corrected changes require verification; M03 remains incomplete.

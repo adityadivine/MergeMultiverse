@@ -33,6 +33,14 @@ class ApplyCommitDiff:
 
 
 @dataclass(frozen=True)
+class ApplyCommitSeries:
+    """An ordered series of commit diffs, preserving each selected parent."""
+
+    commits: tuple[ApplyCommitDiff, ...]
+    kind: str = field(default="apply_commit_series", init=False)
+
+
+@dataclass(frozen=True)
 class UniversePlan:
     repository_id: str
     base: str
@@ -175,9 +183,12 @@ class ApplyPatch:
 
     content: bytes
     pull_request: PullRequestSource | None = None
+    squashed: bool = False
 
     @property
     def kind(self) -> str:
+        if self.squashed:
+            return "apply_squashed_pull_request"
         return "apply_pull_request_patch" if self.pull_request is not None else "apply_patch"
 
 
@@ -187,20 +198,38 @@ class UniversePlanV2:
 
     repository_id: str
     base: str
-    operations: tuple[ApplyCommitDiff | ApplyPatch, ...]
+    operations: tuple[ApplyCommitDiff | ApplyCommitSeries | ApplyPatch, ...]
     reference: str | None = None
     version: str = field(default="2", init=False)
     policy: str = field(default="git-apply-cached-3way-v1", init=False)
 
     def __post_init__(self) -> None:
         UniversePlan(self.repository_id, self.base, (), self.reference)
+        if not isinstance(self.operations, tuple):
+            raise HistoryError("Universe operations must be immutable sequences.")
         if len(self.operations) > 30:
             raise HistoryError("A universe supports at most 30 changes.")
+        if any(
+            isinstance(op, ApplyCommitSeries) and not isinstance(op.commits, tuple)
+            for op in self.operations
+        ):
+            raise HistoryError("Universe operations must be immutable sequences.")
+        expanded = sum(len(op.commits) if isinstance(op, ApplyCommitSeries) else 1
+                       for op in self.operations)
+        if expanded > 30:
+            raise HistoryError("A universe supports at most 30 changes.")
         for operation in self.operations:
-            if isinstance(operation, ApplyCommitDiff):
-                UniversePlan(self.repository_id, self.base, (operation.commit,), self.reference,
-                             operation_mainlines=((1, operation.mainline),)
-                             if operation.mainline is not None else ())
+            if isinstance(operation, (ApplyCommitDiff, ApplyCommitSeries)):
+                commits = ((operation,) if isinstance(operation, ApplyCommitDiff)
+                           else operation.commits)
+                if not commits:
+                    raise HistoryError("A commit series must not be empty.")
+                for commit in commits:
+                    if not isinstance(commit, ApplyCommitDiff):
+                        raise HistoryError("Invalid commit series operation.")
+                    UniversePlan(self.repository_id, self.base, (commit.commit,), self.reference,
+                                 operation_mainlines=((1, commit.mainline),)
+                                 if commit.mainline is not None else ())
             elif isinstance(operation, ApplyPatch):
                 if (not isinstance(operation.content, bytes)
                         or not 1 <= len(operation.content) <= 32768):
@@ -209,6 +238,10 @@ class UniversePlanV2:
                     operation.pull_request, PullRequestSource
                 ):
                     raise HistoryError("Invalid pull request provenance.")
+                if type(operation.squashed) is not bool or (
+                    operation.squashed and operation.pull_request is None
+                ):
+                    raise HistoryError("A squashed PR patch requires pull request provenance.")
             else:
                 raise HistoryError("Unsupported universe plan operation.")
         if len(self.canonical_bytes()) > 65536:
@@ -221,6 +254,12 @@ class UniversePlanV2:
                 item: dict[str, object] = {"kind": op.kind, "commit": op.commit}
                 if op.mainline is not None:
                     item["mainline"] = op.mainline
+            elif isinstance(op, ApplyCommitSeries):
+                item = {"kind": op.kind,
+                        "commits": [{"commit": commit.commit,
+                                     **({"mainline": commit.mainline}
+                                        if commit.mainline is not None else {})}
+                                    for commit in op.commits]}
             else:
                 item = {"kind": op.kind,
                         "patch_base64": base64.b64encode(op.content).decode("ascii")}
@@ -266,7 +305,7 @@ class UniversePlanV2:
                 or (reference is not None and not isinstance(reference, str))
                 or not isinstance(raw, list) or len(raw) > 30):
             raise HistoryError("Invalid universe plan values.")
-        operations: list[ApplyCommitDiff | ApplyPatch] = []
+        operations: list[ApplyCommitDiff | ApplyCommitSeries | ApplyPatch] = []
         for item in raw:
             if not isinstance(item, dict):
                 raise HistoryError("Invalid universe plan operation.")
@@ -277,10 +316,25 @@ class UniversePlanV2:
                 if "mainline" in item and (type(parent) is not int or not 1 <= parent <= 1000):
                     raise HistoryError("Invalid universe plan mainline.")
                 operations.append(ApplyCommitDiff(item["commit"], parent))
+            elif (item.get("kind") == "apply_commit_series"
+                    and set(item) == {"kind", "commits"} and isinstance(item.get("commits"), list)):
+                commits = []
+                for raw_commit in item["commits"]:
+                    if (not isinstance(raw_commit, dict) or set(raw_commit) not in (
+                            {"commit"}, {"commit", "mainline"})
+                            or not isinstance(raw_commit.get("commit"), str)):
+                        raise HistoryError("Invalid commit series operation.")
+                    parent = raw_commit.get("mainline")
+                    if ("mainline" in raw_commit
+                            and (type(parent) is not int or not 1 <= parent <= 1000)):
+                        raise HistoryError("Invalid universe plan mainline.")
+                    commits.append(ApplyCommitDiff(raw_commit["commit"], parent))
+                operations.append(ApplyCommitSeries(tuple(commits)))
             elif ((item.get("kind") == "apply_patch"
-                   or item.get("kind") == "apply_pull_request_patch")
+                   or item.get("kind") == "apply_pull_request_patch"
+                   or item.get("kind") == "apply_squashed_pull_request")
                     and set(item) == ({"kind", "patch_base64", "pull_request"}
-                                     if item.get("kind") == "apply_pull_request_patch"
+                                     if item.get("kind") != "apply_patch"
                                      else {"kind", "patch_base64"})
                     and isinstance(item.get("patch_base64"), str)):
                 try:
@@ -291,7 +345,7 @@ class UniversePlanV2:
                 if base64.b64encode(decoded) != encoded:
                     raise HistoryError("Patch encoding must be canonical base64.")
                 source = None
-                if item["kind"] == "apply_pull_request_patch":
+                if item["kind"] != "apply_patch":
                     raw_source = item["pull_request"]
                     if (not isinstance(raw_source, dict) or set(raw_source) != {
                             "provider", "verification", "owner", "repository", "number",
@@ -301,7 +355,8 @@ class UniversePlanV2:
                     source = PullRequestSource(raw_source["owner"], raw_source["repository"],
                                                raw_source["number"], raw_source["base"],
                                                raw_source["head"])
-                operations.append(ApplyPatch(decoded, source))
+                squashed = item["kind"] == "apply_squashed_pull_request"
+                operations.append(ApplyPatch(decoded, source, squashed=squashed))
             else:
                 raise HistoryError("Invalid universe plan operation.")
         return cls(repo, base, tuple(operations), reference)
@@ -451,7 +506,13 @@ def _construct_universe(
                               else "UNAVAILABLE_REFERENCE")
         run(shadow, "read-tree", base, object_dir=objects)
         current = base
-        for index, operation in enumerate(plan.operations):
+        steps: list[tuple[int, ApplyCommitDiff | ApplyPatch]] = []
+        for index, item in enumerate(plan.operations):
+            if isinstance(item, ApplyCommitSeries):
+                steps.extend((index, commit) for commit in item.commits)
+            else:
+                steps.append((index, item))
+        for index, operation in steps:
             if time.monotonic() > deadline:
                 return UniverseResult(
                     plan.identity, plan, "failed", None, None, index,

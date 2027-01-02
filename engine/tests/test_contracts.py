@@ -95,3 +95,13 @@ def test_shared_v2_plan_contract_matches_engine() -> None:
     assert json.loads(parsed.canonical_bytes()) == pr_example
     source["verification"] = "verified"
     assert not validator.is_valid(pr_example)
+    source["verification"] = "user_asserted"
+    operation["kind"] = "apply_squashed_pull_request"
+    assert validator.is_valid(pr_example)
+    squashed = load_universe_plan(json.dumps(pr_example).encode())
+    assert json.loads(squashed.canonical_bytes()) == pr_example
+    series = {**example, "operations": [{"kind": "apply_commit_series",
+                                         "commits": [{"commit": "b" * 40}]}]}
+    assert validator.is_valid(series)
+    parsed_series = load_universe_plan(json.dumps(series).encode())
+    assert json.loads(parsed_series.canonical_bytes()) == series
