@@ -411,3 +411,40 @@ def adapters_detect_cmd(workspace: Path) -> None:
         typer.echo(str(exc), err=True)
         raise typer.Exit(code=1) from exc
     typer.echo(json.dumps([p.to_portable() for p in plans], sort_keys=True))
+
+
+@app.command("serve")
+def serve_cmd(
+    host: str = "127.0.0.1",
+    port: int = 8765,
+    allowed_origin: Annotated[list[str] | None, typer.Option("--allowed-origin")] = None,
+) -> None:
+    """Run the loopback-only local engine API server with an ephemeral session token."""
+    from mergemultiverse.history import HistoryError
+    from mergemultiverse.server import create_server
+
+    try:
+        srv = create_server(
+            host=host,
+            port=port,
+            allowed_origins=frozenset(allowed_origin or ()),
+        )
+    except HistoryError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1) from exc
+    typer.echo(
+        json.dumps(
+            {
+                "host": host,
+                "port": srv.server_address[1],
+                "session_token": srv.session_token,
+            },
+            sort_keys=True,
+        )
+    )
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        srv.server_close()
