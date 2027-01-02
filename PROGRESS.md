@@ -470,3 +470,15 @@ Verified in isolated `python:3.13-bookworm` container (`--network none`, `--read
 M06 PR #8 squash-merged as `094d884`.
 Implemented `adapters.py` (`detect_adapters`, `build_python_plan`, `build_node_plan`, `build_custom_plan`, `parse_pytest_summary`, `classify_execution_outcome`) and CLI commands `experiment-preflight` and `adapters-detect` on `feat/m07-build-test-adapters`.
 Verified in isolated `python:3.13-bookworm` container: Ruff passed, mypy passed (2 source files), pytest passed (5 passed in `test_adapters.py`).
+
+
+## M08–M12 analysis and persistence
+
+Implemented:
+- M08 `comparison.py`: normalized failure fingerprinting, suite-comparability checks, infrastructure vs software comparison, flakiness classification.
+- M09 `interactions.py`: bounded higher-order interaction detection verifying proper subsets passed.
+- M10 `minimization.py`: sequence-preserving, fingerprint-matched delta debugging with cache reuse and honest minimality classifications.
+- M11 `counterfactual.py`: historical omission vs full-sequence comparison and abandoned branch transplantation using real Git construction.
+- M12 `storage.py`: transactional SQLite store with WAL, content-addressed SHA-256 artifact store with tamper verification, and digest-checked investigation export/import.
+
+Verified in isolated `python:3.13-bookworm` container: Ruff passed, mypy passed (5 source files), pytest passed (9 passed across `test_comparison.py`, `test_interactions.py`, `test_minimization.py`, `test_counterfactual.py`, `test_storage.py`).
