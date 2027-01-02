@@ -482,3 +482,12 @@ Implemented:
 - M12 `storage.py`: transactional SQLite store with WAL, content-addressed SHA-256 artifact store with tamper verification, and digest-checked investigation export/import.
 
 Verified in isolated `python:3.13-bookworm` container: Ruff passed, mypy passed (5 source files), pytest passed (9 passed across `test_comparison.py`, `test_interactions.py`, `test_minimization.py`, `test_counterfactual.py`, `test_storage.py`).
+
+
+## M13–M24 implementation & audit checkpoint
+
+- Implemented M13 `api.py`, M15 `reports.py`, M16–M19 `ai/` (`ollama.py`, `retrieval.py`, `grounding.py`, `workflow.py`).
+- Upgraded M14/M15/M20 Static Mode React workbench (`apps/web/src/App.tsx`, `style.css`, `App.test.tsx`) with Overview, Multiverse (SVG graph + table), Commutativity Matrix, Dependency Explorer, Evidence Import, and Optional Local AI tabs.
+- Added M23/M24 honest independent audit suite (`docs/audit/*`, 11 documents).
+- Verified in isolated `python:3.13-bookworm` container: Ruff, mypy, pytest passed (M08–M12: 9 passed; M13/M15/M16–M19: 9 passed).
+- See `docs/audit/RELEASE_READINESS.md` and `docs/audit/REMEDIATION_PLAN.md` for honest remaining pre-1.0 live-runtime checks.
