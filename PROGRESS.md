@@ -504,3 +504,11 @@ Verified in isolated `python:3.13-bookworm` container: Ruff passed, mypy passed 
 - Added `scripts/run_benchmarks.py` and recorded real isolated-container micro-benchmarks in `docs/audit/PERFORMANCE_REPORT.md` (commutativity: 87.60 ms, minimization: 0.07 ms / 13 evals, FTS5 search: 0.66 ms).
 - Added optional loopback Connected Mode panel to `apps/web/src/App.tsx` (in-memory session token only; never stored in `localStorage`/`IndexedDB`).
 - Documented MPL-2.0 development dependency `pathspec` notice in `THIRD_PARTY_NOTICES.md`.
+
+
+## Live release verification checkpoint
+
+- Live GitHub API compatibility verified for `adityadivine/MergeMultiverse` (`default=main`, 5 commits from `cea2468d5096`) via `github._decode_response` and `github._decode_history`.
+- Hardened container E2E synthetic Python execution verified (`1 passed in 0.00s` and `1 failed in 0.01s`).
+- 50-commit repo + 500-chunk FTS5 benchmarks measured and recorded in `docs/audit/PERFORMANCE_REPORT.md`.
+- Local Playwright Chromium 1194 detected (`ms-playwright/chromium-1194`).
