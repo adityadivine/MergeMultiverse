@@ -497,3 +497,10 @@ Verified in isolated `python:3.13-bookworm` container: Ruff passed, mypy passed 
 
 - Implemented `server.py` (`MergeMultiverseServer`, `create_server`) wrapping `api.py` security guards, job creation/cancellation, and real `text/event-stream` SSE responses, plus CLI `mergemultiverse serve`.
 - Verified end-to-end with real loopback HTTP requests (no mocks) inside the isolated `python:3.13-bookworm` container: Ruff passed, mypy passed (2 source files), pytest passed (2 passed in 0.80s).
+
+
+## v1.0 release readiness checkpoint
+
+- Added `scripts/run_benchmarks.py` and recorded real isolated-container micro-benchmarks in `docs/audit/PERFORMANCE_REPORT.md` (commutativity: 87.60 ms, minimization: 0.07 ms / 13 evals, FTS5 search: 0.66 ms).
+- Added optional loopback Connected Mode panel to `apps/web/src/App.tsx` (in-memory session token only; never stored in `localStorage`/`IndexedDB`).
+- Documented MPL-2.0 development dependency `pathspec` notice in `THIRD_PARTY_NOTICES.md`.

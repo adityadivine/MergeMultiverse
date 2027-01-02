@@ -88,6 +88,31 @@ export function App() {
   const [tab, setTab] = useState<TabId>('overview');
   const [importedName, setImportedName] = useState<string | null>(null);
   const [importedError, setImportedError] = useState<string | null>(null);
+  const [engineUrl, setEngineUrl] = useState('http://127.0.0.1:8765');
+  const [sessionToken, setSessionToken] = useState('');
+  const [engineStatus, setEngineStatus] = useState<string>('Disconnected (Static Mode)');
+
+  const handleConnect = async () => {
+    setEngineStatus('Checking loopback engine...');
+    try {
+      const parsed = new URL(engineUrl);
+      if (!['127.0.0.1', 'localhost', '[::1]'].includes(parsed.hostname)) {
+        setEngineStatus('Rejected: only loopback engine URLs are allowed.');
+        return;
+      }
+      const res = await fetch(`${parsed.origin}/capabilities`, {
+        headers: sessionToken ? { Authorization: `Bearer ${sessionToken}` } : {},
+      });
+      if (!res.ok) {
+        setEngineStatus(`Engine responded HTTP ${res.status} (check session token).`);
+        return;
+      }
+      const data = (await res.json()) as { version?: string };
+      setEngineStatus(`Connected (engine ${data.version ?? 'unknown'})`);
+    } catch {
+      setEngineStatus('Could not reach local engine (is `mergemultiverse serve` running?).');
+    }
+  };
 
   const handleImport = async (file: File | undefined) => {
     if (!file) return;
@@ -160,8 +185,34 @@ export function App() {
                   'mergemultiverse commutativity ./repo <BASE> <A> <B>',
                   'mergemultiverse dependencies ./repo <BASE> <A> <B> <C>',
                   'mergemultiverse experiment-preflight --runtime docker',
+                  'mergemultiverse serve --allowed-origin http://127.0.0.1:5173',
                 ].join('\n')}
               </pre>
+            </section>
+            <section className="panel" aria-labelledby="connect">
+              <h2 id="connect">Connect local engine (optional)</h2>
+              <p className="muted">
+                Session tokens are kept strictly in memory and never persisted to browser storage.
+              </p>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginTop: '0.5rem' }}>
+                <input
+                  type="url"
+                  aria-label="Local engine URL"
+                  value={engineUrl}
+                  onChange={(e) => setEngineUrl(e.target.value)}
+                />
+                <input
+                  type="password"
+                  aria-label="Ephemeral session token"
+                  placeholder="Session token"
+                  value={sessionToken}
+                  onChange={(e) => setSessionToken(e.target.value)}
+                />
+                <button type="button" className="tab active" onClick={() => void handleConnect()}>
+                  Connect
+                </button>
+              </div>
+              <p className="muted" role="status">{engineStatus}</p>
             </section>
           </>
         )}
