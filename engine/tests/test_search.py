@@ -1,7 +1,9 @@
 import json
+from pathlib import Path
 from threading import Event
 
 import pytest
+from jsonschema import Draft202012Validator
 from typer.testing import CliRunner
 
 from mergemultiverse.cli import app
@@ -110,6 +112,9 @@ def test_search_cli_emits_candidates_without_building(tmp_path) -> None:
                                      "--constraint", "1:2:user"])
     assert result.exit_code == 0, result.output
     data = json.loads(result.output)
+    schema_path = (Path(__file__).resolve().parents[2]
+                   / "packages/contracts/schemas/search-result-v1.json")
+    Draft202012Validator(json.loads(schema_path.read_text(encoding="utf-8"))).validate(data)
     assert data["version"] == "1" and data["seed"] == "18446744073709551615"
     assert data["max_candidates"] == 2 and data["max_seconds"] == 5
     assert data["plan_id"] == plan.identity and data["coverage"] == "sampled"

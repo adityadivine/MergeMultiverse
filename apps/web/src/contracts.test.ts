@@ -1,5 +1,7 @@
 // @vitest-environment node
 import {describe, expect, it} from 'vitest';
+import searchSchema from '../../../packages/contracts/schemas/search-result-v1.json';
+import searchExample from '../../../packages/contracts/examples/search-result-v1.json';
 import Ajv2020 from 'ajv/dist/2020';
 import schema from '../../../packages/contracts/schemas/capabilities-v1.json';
 import example from '../../../packages/contracts/examples/capabilities-v1.json';
@@ -12,6 +14,15 @@ import resultSchema from '../../../packages/contracts/schemas/universe-result-v1
 import resultExample from '../../../packages/contracts/examples/universe-result-v1.json';
 import planV2Schema from '../../../packages/contracts/schemas/universe-plan-v2.json';
 import planV2Example from '../../../packages/contracts/examples/universe-plan-v2.json';
+
+describe('search result contract', () => {
+  it('preserves large seeds and validates generation budgets', () => {
+    const validate = new Ajv2020({strict:true}).compile(searchSchema);
+    expect(validate(searchExample)).toBe(true);
+    expect(validate({...searchExample, seed: 42})).toBe(false);
+    expect(validate({...searchExample, max_candidates: 1001})).toBe(false);
+  });
+});
 
 describe('capabilities contract', () => {
   it('accepts the shared example and rejects invalid versions and duplicate capabilities', () => {
