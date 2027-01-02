@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import threading
 import urllib.error
 import urllib.request
@@ -18,6 +19,10 @@ def test_rejects_non_loopback_bind() -> None:
         create_server(host="0.0.0.0", port=0)
 
 
+@pytest.mark.skipif(
+    os.environ.get("MM_OFFLINE_NETWORK_TEST") == "1",
+    reason="loopback interface is DOWN inside unshare --net offline CI namespace",
+)
 def test_live_loopback_auth_jobs_cancel_and_sse() -> None:
     srv = create_server(
         host="127.0.0.1",
